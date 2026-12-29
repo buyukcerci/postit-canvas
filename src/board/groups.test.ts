@@ -66,6 +66,69 @@ test("a note added from elsewhere moves next to the others", () => {
   expect(addToGroup(inside, "g", ["c"]).notes.c).toMatchObject({ groupId: "g", x: 150, y: 20 });
 });
 
+describe("notes added to a group cover nothing", () => {
+  /** Loose notes at these places, named by letters from e on. */
+  const withLoose = (board: Board, ...places: [x: number, y: number][]) =>
+    places.reduce(
+      (next, [x, y], index) => putNote(next, createNote("efghijkl"[index]!, { x, y }, 1)),
+      board,
+    );
+  /** Checks that the added notes are clear of all other notes and groups, and that only they moved. */
+  function expectClear(before: Board, after: Board, added: string[]) {
+    for (const id of added) {
+      expect(after.notes[id]!.groupId).toBe("g");
+      const rect = noteRect(after.notes[id]!);
+      for (const other of Object.values(after.notes)) {
+        if (other.id !== id) expect(overlaps(rect, noteRect(other)), `${id} on ${other.id}`).toBe(false);
+      }
+      for (const [groupId, frame] of groupFrames(after)) {
+        if (groupId !== "g") expect(overlaps(rect, frame), `${id} on ${groupId}`).toBe(false);
+      }
+    }
+    for (const note of Object.values(before.notes)) {
+      if (!added.includes(note.id)) expect(after.notes[note.id]).toEqual(note);
+    }
+  }
+
+  test("no loose note just below it", () => {
+    const board = withLoose(grouped, [0, 224]);
+    const next = addToGroup(board, "g", ["c", "d"]);
+    expectClear(board, next, ["c", "d"]);
+    // There is room at the side, so the frame does not grow around the loose note either.
+    expect(overlaps(groupFrames(next).get("g")!, noteRect(next.notes.e!))).toBe(false);
+  });
+
+  test.each([false, true])("no other group just below it (collapsed: %s)", (collapsed) => {
+    const other = createGroup(withLoose(grouped, [0, 290], [300, 290]), "h", "Other", ["e", "f"]);
+    const board = changeGroup(other, "h", { collapsed });
+    const next = addToGroup(board, "g", ["c", "d"]);
+    expectClear(board, next, ["c", "d"]);
+    const frames = groupFrames(next);
+    expect(overlaps(frames.get("g")!, frames.get("h")!)).toBe(false);
+  });
+
+  test.each([false, true])("nothing when it is closed in on all sides (collapsed: %s)", (collapsed) => {
+    // Note c is on the right.
+    const closedIn = withLoose(grouped, [0, 224], [300, 224], [-300, 0], [0, -260], [300, -260]);
+    const board = changeGroup(closedIn, "g", { collapsed });
+    expectClear(board, addToGroup(board, "g", ["d"]), ["d"]);
+  });
+
+  test("no note that is added too but stays where it lies in the frame", () => {
+    // The middle of e is in the frame, and e reaches out below.
+    const board = withLoose(grouped, [100, 90]);
+    const next = addToGroup(board, "g", ["d", "e"]);
+    expect(next.notes.e).toMatchObject({ groupId: "g", x: 100, y: 90 });
+    expect(overlaps(noteRect(next.notes.d!), noteRect(next.notes.e!))).toBe(false);
+  });
+
+  test("nothing when Group all adds to a group", () => {
+    const named = changeGroup(withLoose(grouped, [0, 224]), "g", { name: "x" });
+    const board = putNote(named, { ...named.notes.d!, tags: ["x"] });
+    expectClear(board, groupByTag(board, "x", "new").board, ["d"]);
+  });
+});
+
 test("a removed note leaves the frame", () => {
   const three = createGroup(row, "g", "Group", ["a", "b", "c"]);
   const next = removeFromGroup(three, ["b"]);

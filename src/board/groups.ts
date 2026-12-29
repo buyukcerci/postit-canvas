@@ -1,4 +1,14 @@
-import { centerOf, contains, findFreeSpot, GAP, NOTE_HEIGHT, NOTE_WIDTH, noteRect, overlaps } from "./geometry";
+import {
+  centerOf,
+  contains,
+  findFreeSpot,
+  GAP,
+  NOTE_HEIGHT,
+  NOTE_WIDTH,
+  noteRect,
+  overlaps,
+  union,
+} from "./geometry";
 import { tagKey } from "./text";
 import type { Board, Group, Note, Point, Rect } from "./types";
 
@@ -42,14 +52,19 @@ export function groupFrames(board: Board, moved?: ReadonlyMap<string, Point>): M
   }
   const frames = new Map<string, Rect>();
   for (const [id, { left, top, right, bottom }] of edges) {
-    frames.set(id, {
-      x: left - FRAME_PADDING,
-      y: top - FRAME_HEADER,
-      width: right - left + 2 * FRAME_PADDING,
-      height: bottom - top + FRAME_HEADER + FRAME_PADDING,
-    });
+    frames.set(id, framed({ x: left, y: top, width: right - left, height: bottom - top }));
   }
   return frames;
+}
+
+/** The frame for notes that take up this much. */
+function framed({ x, y, width, height }: Rect): Rect {
+  return {
+    x: x - FRAME_PADDING,
+    y: y - FRAME_HEADER,
+    width: width + 2 * FRAME_PADDING,
+    height: height + FRAME_HEADER + FRAME_PADDING,
+  };
 }
 
 /** What a group takes up on the screen: the frame, or the small card when it is collapsed. */
@@ -84,24 +99,59 @@ export function createGroup(board: Board, id: string, name: string, noteIds: str
   return withoutEmptyGroups(setGroup({ ...board, groups }, members, id));
 }
 
-/** Adds notes to a group. A note that lies elsewhere moves next to the others in it. */
+/** Adds notes to a group. A note that lies elsewhere moves to a free place next to the others in it. */
 export function addToGroup(board: Board, groupId: string, noteIds: string[]): Board {
   const added = noteIds.filter((id) => board.notes[id] && board.notes[id].groupId !== groupId);
   const frame = groupFrames(board).get(groupId);
   if (!frame || added.length === 0) return board;
 
-  const notes = { ...board.notes };
+  const next = withoutEmptyGroups(setGroup(board, added, groupId));
   const outside = added.filter(
     // Dropped on a collapsed group, a note must not end up on top of the hidden ones.
-    (id) => board.groups[groupId]!.collapsed || !contains(frame, centerOf(noteRect(notes[id]!))),
+    (id) => board.groups[groupId]!.collapsed || !contains(frame, centerOf(noteRect(board.notes[id]!))),
   );
-  const start = { x: frame.x + FRAME_PADDING, y: frame.y + frame.height - FRAME_PADDING + GAP };
+  if (outside.length === 0) return next;
+
   const columns = Math.max(1, Math.floor((frame.width - 2 * FRAME_PADDING + GAP) / (NOTE_WIDTH + GAP)));
+  const size = gridSize(outside.length, Math.min(columns, outside.length));
+  const start = placeBeside(withoutNotes(next, outside), groupId, size);
+  const notes = { ...next.notes };
   gridPlaces(start, outside.length, columns).forEach((place, index) => {
     const id = outside[index]!;
     notes[id] = { ...notes[id]!, ...place };
   });
-  return withoutEmptyGroups(setGroup({ ...board, notes }, added, groupId));
+  return { ...next, notes };
+}
+
+/**
+ * A free place for more notes of a group. It is right beside the frame where the
+ * frame can grow without reaching anything else, or else the closest free place.
+ */
+function placeBeside(board: Board, groupId: string, size: { width: number; height: number }): Point {
+  const frame = groupFrames(board).get(groupId)!;
+  const own = notesOf(board, groupId);
+  const others = takenRects(withoutNotes(board, own.map((note) => note.id)));
+  const left = frame.x + FRAME_PADDING;
+  const top = frame.y + FRAME_HEADER;
+  const below = { x: left, y: frame.y + frame.height - FRAME_PADDING + GAP };
+  const sides = [
+    below,
+    { x: frame.x + frame.width - FRAME_PADDING + GAP, y: top },
+    { x: left - GAP - size.width, y: top },
+    { x: left, y: top - GAP - size.height },
+  ];
+  const isClear = (at: Point) => {
+    const added = { ...at, ...size };
+    const grown = union(frame, framed(added));
+    // What reaches into the frame already is no reason against a side.
+    return !others.some(
+      (rect) => overlaps(rect, added) || (overlaps(rect, grown) && !overlaps(rect, frame)),
+    );
+  };
+  return (
+    sides.find(isClear) ??
+    findFreeSpot(size, below, [...others, ...own.map(noteRect)])
+  );
 }
 
 /** Takes notes out of their groups. One that would still lie in the frame moves out of it. */
@@ -191,19 +241,12 @@ export function groupByTag(board: Board, tag: string, newId: string): TagGroupin
  * When that is already so, they stay where the user has put them.
  */
 function gather(board: Board, noteIds: string[]): Board {
-  const members = new Set(noteIds);
-  const others = Object.values(board.notes).filter((note) => !members.has(note.id));
-  const rest = { ...board, notes: Object.fromEntries(others.map((note) => [note.id, note])) };
-  const taken = takenRects(rest);
+  const taken = takenRects(withoutNotes(board, noteIds));
   const frame = groupFrames(createGroup(board, "frame", "", noteIds)).get("frame")!;
   if (!taken.some((rect) => overlaps(rect, frame))) return board;
 
   const columns = Math.ceil(Math.sqrt(noteIds.length));
-  const rows = Math.ceil(noteIds.length / columns);
-  const size = {
-    width: columns * (NOTE_WIDTH + GAP) - GAP + 2 * FRAME_PADDING,
-    height: rows * (NOTE_HEIGHT + GAP) - GAP + FRAME_HEADER + FRAME_PADDING,
-  };
+  const size = framed({ x: 0, y: 0, ...gridSize(noteIds.length, columns) });
   const middle = centerOf(frame);
   const wanted = {
     x: Math.round(middle.x - size.width / 2),
@@ -219,10 +262,23 @@ function gather(board: Board, noteIds: string[]): Board {
   return { ...board, notes };
 }
 
+function withoutNotes(board: Board, noteIds: string[]): Board {
+  const left = new Set(noteIds);
+  const kept = Object.entries(board.notes).filter(([id]) => !left.has(id));
+  return { ...board, notes: Object.fromEntries(kept) };
+}
+
 function setGroup(board: Board, noteIds: string[], groupId: string | null): Board {
   const notes = { ...board.notes };
   for (const id of noteIds) notes[id] = { ...notes[id]!, groupId };
   return { ...board, notes };
+}
+
+function gridSize(count: number, columns: number): { width: number; height: number } {
+  return {
+    width: columns * (NOTE_WIDTH + GAP) - GAP,
+    height: Math.ceil(count / columns) * (NOTE_HEIGHT + GAP) - GAP,
+  };
 }
 
 export function gridPlaces(start: Point, count: number, columns: number): Point[] {
