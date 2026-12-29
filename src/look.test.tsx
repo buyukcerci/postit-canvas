@@ -20,7 +20,7 @@ test("without a choice the app follows the system", async () => {
   const { backend, toggle } = await start();
   expect(isOn(toggle)).toBe(true);
   expect(document.documentElement.dataset.look).toBeUndefined();
-  expect(backend.look).toBeNull();
+  expect(backend.settings.look).toBeNull();
 });
 
 test("the switch works at once, is stored, and is neither a step for undo nor a save", async () => {
@@ -30,9 +30,9 @@ test("the switch works at once, is stored, and is neither a step for undo nor a 
   await user.click(toggle);
   expect(isOn(toggle)).toBe(true);
   expect(document.documentElement.dataset.look).toBe("dark");
-  expect(backend.look).toBe("dark");
+  expect(backend.settings.look).toBe("dark");
   await user.click(toggle);
-  expect(backend.look).toBe("light");
+  expect(backend.settings.look).toBe("light");
 
   expect(useApp.getState().board).toBe(board);
   expect(useApp.getState().past).toBe(past);

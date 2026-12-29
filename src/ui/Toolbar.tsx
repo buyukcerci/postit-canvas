@@ -1,8 +1,9 @@
 import { useCanvasView } from "../canvas/useCanvasView";
 import { addNote, redo, undo, useApp } from "../state/store";
 import { useLook } from "../look";
-import { chooseLook } from "../storage/session";
+import { changeSettings } from "../storage/session";
 import { openHelp } from "./Help";
+import { openSettings } from "./SettingsDialog";
 
 export function Toolbar() {
   const view = useCanvasView();
@@ -23,6 +24,9 @@ export function Toolbar() {
         Show all
       </button>
       <LookSwitch />
+      <button className="button" title="Settings" onClick={openSettings}>
+        Settings
+      </button>
       <button className="button" title="Shortcuts (?)" aria-label="Shortcuts" onClick={openHelp}>
         ?
       </button>
@@ -57,9 +61,9 @@ function LookSwitch() {
       role="switch"
       aria-checked={look === "dark"}
       title="Switch between the light and the dark look"
-      onClick={() => void chooseLook(look === "dark" ? "light" : "dark")}
+      onClick={() => void changeSettings({ look: look === "dark" ? "light" : "dark" })}
     >
-      Dark mode
+      <span className="switch-label">Dark mode</span>
       <span className="switch-track">
         <span className="switch-knob" />
       </span>

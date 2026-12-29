@@ -6,9 +6,11 @@ import { CloseQuestion } from "./ui/CloseQuestion";
 import { Help } from "./ui/Help";
 import { Messages } from "./ui/Messages";
 import { SelectionBar } from "./ui/SelectionBar";
+import { SettingsDialog } from "./ui/SettingsDialog";
 import { Sidebar } from "./ui/Sidebar";
 import { Toast } from "./ui/Toast";
 import { Toolbar } from "./ui/Toolbar";
+import { TrayExplanation } from "./ui/TrayExplanation";
 import { useShortcuts } from "./ui/useShortcuts";
 
 export function App() {
@@ -37,6 +39,8 @@ function Desk() {
         </div>
       </div>
       <Help />
+      <SettingsDialog />
+      <TrayExplanation />
       <CloseQuestion />
     </main>
   );

@@ -16,25 +16,46 @@ export interface Saved {
   backupProblem: string | null;
 }
 
+export interface Settings {
+  /** Without a choice the app follows the system. */
+  look: Look | null;
+  /** The close button hides the window and the app stays in the tray. */
+  closeToTray: boolean;
+  /** The user has been told that the app stays in the tray. */
+  trayExplained: boolean;
+}
+
 /** The part of the app outside the page. Tests put a stand-in here. */
 export interface Backend {
   load(): Promise<Loaded>;
   /** Rejects with a message when the board could not be saved. */
   save(board: BoardFile): Promise<Saved>;
-  /** Shows and remembers the look. Rejects with a message when it could not be stored. */
-  setLook(look: Look): Promise<void>;
-  /** Asks `mayClose` whenever the user closes the window. */
-  onClose(mayClose: () => Promise<boolean>): Promise<unknown>;
-  closeNow(): Promise<void>;
+  loadSettings(): Promise<{ settings: Settings; hasTray: boolean }>;
+  /** Rejects with a message when they could not be stored. */
+  saveSettings(settings: Settings): Promise<void>;
+  /** The user clicked the close button. The window stays until the page decides. */
+  onClose(handle: () => void): Promise<unknown>;
+  /** The user wants to end the app from the tray, maybe while the window is hidden. */
+  onQuit(handle: () => void): Promise<unknown>;
+  hideToTray(): Promise<void>;
+  /** Brings the window back. After a request to quit it also says that the user decides now. */
+  show(): Promise<void>;
+  endApp(): Promise<void>;
 }
 
 export const tauriBackend: Backend = {
   load: () => invoke("load_board"),
   save: (board) => invoke("save_board", { board }),
-  setLook: (look) => invoke("set_look", { look }),
-  onClose: (mayClose) =>
-    getCurrentWindow().onCloseRequested(async (event) => {
-      if (!(await mayClose())) event.preventDefault();
+  loadSettings: () => invoke("load_settings"),
+  saveSettings: (settings) => invoke("save_settings", { settings }),
+  onClose: (handle) =>
+    getCurrentWindow().onCloseRequested((event) => {
+      event.preventDefault();
+      handle();
     }),
-  closeNow: () => getCurrentWindow().destroy(),
+  onQuit: (handle) => getCurrentWindow().listen("quit", handle),
+  hideToTray: () => invoke("hide_to_tray"),
+  show: () => invoke("show_page"),
+  // The app ends with its only window.
+  endApp: () => getCurrentWindow().destroy(),
 };

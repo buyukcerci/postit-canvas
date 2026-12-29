@@ -3,12 +3,14 @@
 // the environment and is not part of the app or its configuration. Windows only,
 // because WebView2 is the only one of the system web views that offers this.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
+const messagesScript = fileURLToPath(new URL("window-messages.ps1", import.meta.url));
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export function findExe(profile) {
@@ -18,8 +20,11 @@ export function findExe(profile) {
   return exe;
 }
 
-export function makeDataDir() {
-  return mkdtempSync(join(tmpdir(), "postit-canvas-check-"));
+/** An empty data folder. In it the close button ends the app, unless other settings are given. */
+export function makeDataDir(settings = { closeToTray: false }) {
+  const dir = mkdtempSync(join(tmpdir(), "postit-canvas-check-"));
+  writeFileSync(join(dir, "settings.json"), JSON.stringify(settings));
+  return dir;
 }
 
 export async function removeDataDir(dir) {
@@ -41,6 +46,22 @@ function freePort() {
     server.listen(0, "127.0.0.1", () => {
       const { port } = server.address();
       server.close(() => done(port));
+    });
+  });
+}
+
+/** Starts the app while it is already running and returns the exit code of the second start. */
+export function startAgain({ exe, dataDir }) {
+  return new Promise((done, fail) => {
+    const env = { ...process.env, POSTIT_CANVAS_DATA_DIR: dataDir };
+    const child = spawn(exe, [], { stdio: "ignore", env });
+    const timer = setTimeout(() => {
+      child.kill();
+      fail(new Error("the second start keeps running"));
+    }, 10_000);
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      done(code);
     });
   });
 }
@@ -82,8 +103,27 @@ export async function startApp({ exe, dataDir }) {
   const askToClose = () =>
     execFileSync("taskkill", ["/PID", String(child.pid)], { stdio: "ignore" });
 
+  /** See window-messages.ps1. */
+  const windowMessage = (action) =>
+    execFileSync(
+      "powershell",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", messagesScript, String(child.pid), action],
+      { encoding: "utf8" },
+    ).trim();
+
+  const waitForEnd = async () => {
+    const ended = await Promise.race([exited.then(() => true), sleep(10_000).then(() => false)]);
+    if (!ended) {
+      child.kill();
+      throw new Error("the app did not end within 10 seconds");
+    }
+  };
+
   return {
     page,
+    windowMessage,
+    isVisible: () => windowMessage("is-visible") === "True",
+    waitForEnd,
     askToClose,
     errors,
     pid: child.pid,
@@ -91,11 +131,7 @@ export async function startApp({ exe, dataDir }) {
     /** Closes the window and waits for the end of the app. */
     async close() {
       askToClose();
-      const ended = await Promise.race([exited.then(() => true), sleep(10_000).then(() => false)]);
-      if (!ended) {
-        child.kill();
-        throw new Error("the app did not end within 10 seconds after its window was closed");
-      }
+      await waitForEnd();
     },
     /** Ends the process at once, like a crash. */
     async kill() {

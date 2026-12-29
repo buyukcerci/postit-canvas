@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { findExe, makeDataDir, removeDataDir, startApp } from "./real-app.mjs";
+import { findExe, makeDataDir, removeDataDir, startAgain, startApp } from "./real-app.mjs";
 
 const exe = findExe("debug");
 const checks = [];
@@ -215,6 +215,125 @@ check("an edit survives closing the window right after the last key", async ({ o
   await note(second.page, "Typed just now").waitFor();
 });
 
+check("the close button hides the app in the tray, and the tray brings it back", async (t) => {
+  t.setSettings({});
+  const app = await t.open();
+  const { page } = app;
+  const isVisible = async (expected) => {
+    for (let wait = 0; wait < 10 && app.isVisible() !== expected; wait++) await page.waitForTimeout(100);
+    assert.equal(app.isVisible(), expected, "the window is visible");
+  };
+  await addNoteAt(page, 450, 300, "Stays");
+  await drag(page, { x: 800, y: 600 }, { x: 860, y: 640 });
+  const before = await note(page, "Stays").boundingBox();
+
+  app.askToClose();
+  await page.getByRole("dialog", { name: "The app keeps running" }).waitFor();
+  await isVisible(true);
+  await page.getByRole("button", { name: "Got it" }).click();
+  await isVisible(false);
+  assert.match(readFileSync(join(t.dataDir, "board.json"), "utf8"), /Stays/);
+
+  app.windowMessage("click-icon");
+  await isVisible(true);
+  assert.deepEqual(await note(page, "Stays").boundingBox(), before);
+
+  // Told once is enough.
+  app.askToClose();
+  await isVisible(false);
+  app.windowMessage("choose-open");
+  await isVisible(true);
+
+  // A second start ends at once and shows the first window, hidden or not.
+  app.askToClose();
+  await isVisible(false);
+  for (let start = 0; start < 2; start++) {
+    assert.equal(await t.startAgain(), 0);
+    await isVisible(true);
+    assert.equal(app.hasExited(), false);
+  }
+
+  app.askToClose();
+  await isVisible(false);
+  app.windowMessage("choose-quit");
+  await app.waitForEnd();
+  await note((await t.open()).page, "Stays").waitFor();
+});
+
+check("a note that was open when the window was closed can be written on", async (t) => {
+  t.setSettings({ trayExplained: true });
+  const app = await t.open();
+  await app.page.mouse.dblclick(450, 300);
+  await app.page.keyboard.type("Openn");
+  app.askToClose();
+  await app.page.waitForTimeout(500);
+  assert.equal(app.isVisible(), false);
+  app.windowMessage("click-icon");
+  await app.page.waitForTimeout(500);
+  await app.page.keyboard.press("Backspace");
+  await app.page.keyboard.type(" again");
+  assert.equal(await app.page.getByLabel("Title", { exact: true }).inputValue(), "Open again");
+});
+
+check("quitting from the tray saves, and asks in the window when that fails", async (t) => {
+  t.setSettings({ trayExplained: true });
+  const app = await t.open();
+  const { page } = app;
+  await addNoteAt(page, 450, 300, "First");
+  await page.getByText("Saved", { exact: true }).waitFor();
+  mkdirSync(join(t.dataDir, "board.json.unfinished"));
+  await page.keyboard.press("n");
+  await page.keyboard.type("Typed just now");
+  app.windowMessage("choose-quit");
+  const question = page.getByRole("dialog", { name: "Changes are not saved" });
+  await question.waitFor();
+  // Longer than the app waits for a page that does not answer.
+  await page.waitForTimeout(11_000);
+  assert.equal(app.hasExited(), false);
+
+  rmdirSync(join(t.dataDir, "board.json.unfinished"));
+  await question.getByRole("button", { name: "Save and close" }).click();
+  await app.waitForEnd();
+  await note((await t.open()).page, "Typed just now").waitFor();
+});
+
+check("quitting ends the app even when its page does not answer", async (t) => {
+  t.setSettings({ trayExplained: true });
+  const app = await t.open();
+  void app.page.evaluate(() => {
+    for (;;);
+  }).catch(() => {});
+  app.windowMessage("choose-quit");
+  await new Promise((done) => setTimeout(done, 5000));
+  await app.waitForEnd();
+});
+
+check("the end of the Windows session ends the hidden app and keeps the notes", async (t) => {
+  t.setSettings({ trayExplained: true });
+  const app = await t.open();
+  await addNoteAt(app.page, 450, 300, "Before the shutdown");
+  app.askToClose();
+  await app.page.waitForTimeout(500);
+  assert.equal(app.isVisible(), false);
+  app.windowMessage("end-session");
+  await app.waitForEnd();
+  await note((await t.open()).page, "Before the shutdown").waitFor();
+});
+
+check("the look can follow the system again", async ({ open }) => {
+  const { page } = await open();
+  const dark = () => page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  const system = await dark();
+  await page.getByRole("button", { name: "Settings" }).click();
+  const look = page.getByRole("combobox", { name: "Look" });
+  await look.selectOption(system ? "light" : "dark");
+  await page.waitForTimeout(300);
+  assert.equal(await dark(), !system);
+  await look.selectOption("system");
+  await page.waitForTimeout(300);
+  assert.equal(await dark(), system);
+});
+
 check("saved notes survive a crash", async ({ open, dataDir }) => {
   const first = await open();
   await addNoteAt(first.page, 450, 300, "Before the crash");
@@ -280,7 +399,9 @@ for (const { name, run } of checks) {
     return app;
   };
   try {
-    await run({ open, dataDir });
+    const setSettings = (settings) =>
+      writeFileSync(join(dataDir, "settings.json"), JSON.stringify(settings));
+    await run({ open, dataDir, setSettings, startAgain: () => startAgain({ exe, dataDir }) });
     const errors = apps.flatMap((app) => app.errors);
     assert.deepEqual(errors, [], "the page logged errors");
     console.log(`ok    ${name}`);

@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react";
 import { useApp } from "../state/store";
-import { closeWithoutSaving, saveNow } from "../storage/session";
+import { endApp, leave } from "../storage/session";
 
 /** Shown when the window should close while the last changes cannot be saved. */
 export function CloseQuestion() {
-  const open = useApp((state) => state.askBeforeClosing);
+  const wanted = useApp((state) => state.askBeforeClosing);
+  const open = wanted !== null;
   const status = useApp((state) => state.saveStatus);
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -13,7 +14,7 @@ export function CloseQuestion() {
     else dialog.current?.close();
   }, [open]);
 
-  const stay = () => useApp.setState({ askBeforeClosing: false });
+  const stay = () => useApp.setState({ askBeforeClosing: null });
   return (
     <dialog ref={dialog} aria-label="Changes are not saved" onClose={stay}>
       <div className="question">
@@ -24,16 +25,14 @@ export function CloseQuestion() {
           <button
             className="button is-primary"
             autoFocus
-            onClick={async () => {
-              if (await saveNow()) await closeWithoutSaving();
-            }}
+            onClick={() => wanted && void leave(wanted)}
           >
             Save and close
           </button>
           <button className="button" onClick={stay}>
             Keep open
           </button>
-          <button className="button is-danger" onClick={() => void closeWithoutSaving()}>
+          <button className="button is-danger" onClick={() => void endApp()}>
             Close without saving
           </button>
         </div>

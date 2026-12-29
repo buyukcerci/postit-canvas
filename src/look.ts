@@ -4,16 +4,14 @@ import { useApp } from "./state/store";
 export type Look = "light" | "dark";
 
 /** Styles.css does the rest: every colour there has a light and a dark value. */
-export function showLook(look: Look): void {
-  document.documentElement.dataset.look = look;
+export function showLook(look: Look | null): void {
+  if (look) document.documentElement.dataset.look = look;
+  else delete document.documentElement.dataset.look;
 }
 
-/**
- * At the start the window tells the page which look is right: the one chosen
- * earlier or that of the system. A choice in this run comes before that.
- */
+/** The look that is shown: the one the user has chosen or else that of the system. */
 export function useLook(): Look {
-  const chosen = useApp((state) => state.look);
+  const chosen = useApp((state) => state.settings.look);
   const isDark = useSyncExternalStore(subscribe, () => darkQuery().matches);
   return chosen ?? (isDark ? "dark" : "light");
 }

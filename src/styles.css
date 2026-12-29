@@ -849,3 +849,35 @@ dialog::backdrop {
 .switch[aria-checked="true"] .switch-knob {
   background: var(--accent);
 }
+
+/* A narrow window needs the room; the switch keeps its name for screen readers. */
+@media (width < 760px) {
+  .switch-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* Settings */
+
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.setting input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--action);
+}
+
+.setting-hint {
+  margin: 4px 0 0 26px;
+  color: var(--ink-soft);
+}

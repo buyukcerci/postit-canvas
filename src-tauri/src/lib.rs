@@ -1,15 +1,22 @@
 mod board;
 mod look;
+mod settings;
 mod storage;
+mod tray;
 
-use std::path::PathBuf;
+use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use board::BoardFile;
-use look::{Look, LookFile};
+use look::Look;
+use serde::Serialize;
+use settings::{Settings, SettingsFile};
 use storage::{Loaded, Saved, Storage};
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, State, Url, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent, State, Url, WebviewWindow, WebviewWindowBuilder};
+use tray::{HasTray, QuitRequests};
 
 /// Puts all data of the app in another folder, for tests and trial runs.
 const DATA_DIR_VARIABLE: &str = "POSTIT_CANVAS_DATA_DIR";
@@ -27,14 +34,53 @@ fn save_board(storage: State<SharedStorage>, board: BoardFile) -> Result<Saved, 
     lock(&storage).save(&board)
 }
 
-/// Applies the look to the parts of the window outside the page and remembers it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LoadedSettings {
+    settings: Settings,
+    has_tray: bool,
+}
+
 #[tauri::command(async)]
-fn set_look(window: WebviewWindow, file: State<LookFile>, look: Look) -> Result<(), String> {
+fn load_settings(file: State<SettingsFile>, has_tray: State<HasTray>) -> LoadedSettings {
+    LoadedSettings {
+        settings: file.read(),
+        has_tray: has_tray.0,
+    }
+}
+
+/// Remembers the settings and applies the look to the parts of the window outside the page.
+#[tauri::command(async)]
+fn save_settings(
+    window: WebviewWindow,
+    file: State<SettingsFile>,
+    settings: Settings,
+) -> Result<(), String> {
     window
-        .set_theme(Some(look.theme()))
-        .and_then(|()| window.set_background_color(Some(look.background())))
+        .set_theme(settings.look.map(Look::theme))
+        .and_then(|()| paint_background(&window, settings.look))
         .map_err(|error| error.to_string())?;
-    file.write(look).map_err(|error| error.to_string())
+    file.write(&settings).map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+fn hide_to_tray(window: WebviewWindow, has_tray: State<HasTray>) -> Result<(), String> {
+    if !has_tray.0 {
+        return Err("there is no tray icon to bring the window back".into());
+    }
+    window.hide().map_err(|error| error.to_string())
+}
+
+/// For a page that has to ask the user something before the app ends.
+#[tauri::command(async)]
+fn show_page(app: AppHandle, quit: State<QuitRequests>) {
+    quit.answered();
+    show_window(&app);
+}
+
+fn paint_background(window: &WebviewWindow, chosen: Option<Look>) -> tauri::Result<()> {
+    let look = chosen.unwrap_or_else(|| window.theme().map_or(Look::Light, Look::from));
+    window.set_background_color(Some(look.background()))
 }
 
 /// A panic in an earlier call leaves nothing half done here, so its mark on the lock is ignored.
@@ -47,24 +93,38 @@ fn lock(storage: &SharedStorage) -> std::sync::MutexGuard<'_, Storage> {
 pub fn run() {
     let other_dir = std::env::var_os(DATA_DIR_VARIABLE).map(PathBuf::from);
 
-    let mut builder = tauri::Builder::default();
-    if other_dir.is_none() {
-        // Two windows on one file would overwrite each other's notes.
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            show_window(app);
-        }));
+    let mut context = tauri::generate_context!();
+    if let Some(dir) = &other_dir {
+        // The app runs once per data folder, so another folder needs another name.
+        let identifier = &mut context.config_mut().identifier;
+        *identifier = format!("{identifier}.x{:x}", folder_number(dir));
     }
-    builder
-        .invoke_handler(tauri::generate_handler![load_board, save_board, set_look])
+
+    let app = tauri::Builder::default()
+        // Two running apps on one file would overwrite each other's notes. This
+        // has to be the first plugin, so that a second start ends before it does anything.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            show_window(app);
+        }))
+        .invoke_handler(tauri::generate_handler![
+            load_board,
+            save_board,
+            load_settings,
+            save_settings,
+            hide_to_tray,
+            show_page
+        ])
         .setup(move |app| {
             let data_dir = match &other_dir {
                 Some(dir) => dir.clone(),
                 None => app.path().app_data_dir()?,
             };
-            let look_file = LookFile::new(&data_dir);
-            // Without a choice the window follows the system.
-            let chosen = look_file.read();
-            app.manage(look_file);
+            let settings_file = SettingsFile::new(&data_dir);
+            let chosen = settings_file.read().look;
+            app.manage(settings_file);
+            app.manage(QuitRequests::default());
+            // Without a tray icon the close button ends the app.
+            app.manage(HasTray(tray::create(app.handle()).unwrap_or(false)));
             app.manage(Mutex::new(Storage::new(data_dir)));
 
             let config = app
@@ -84,18 +144,34 @@ pub fn run() {
                 window = window.data_directory(dir.join("webview"));
             }
             let window = window.build()?;
-            let look = chosen.unwrap_or_else(|| window.theme().map_or(Look::Light, Look::from));
-            window.set_background_color(Some(look.background()))?;
+            paint_background(&window, chosen)?;
             window.show()?;
             window.set_focus()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .build(context)
         .expect("the app window could not be opened");
+    app.run(|app, event| {
+        if let RunEvent::Exit = event {
+            // Lets a save that is being written finish, for example when Windows shuts down.
+            drop(lock(&app.state::<SharedStorage>()));
+        }
+    });
+}
+
+/// The same number for every way to write the path of a folder.
+fn folder_number(dir: &Path) -> u64 {
+    let _ = fs::create_dir_all(dir);
+    let mut hasher = DefaultHasher::new();
+    fs::canonicalize(dir)
+        .unwrap_or_else(|_| dir.to_path_buf())
+        .hash(&mut hasher);
+    hasher.finish()
 }
 
 fn show_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
@@ -113,6 +189,15 @@ fn is_own_page(url: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_has_one_number_however_its_path_is_written() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let notes = dir.path().join("notes");
+        let number = folder_number(&notes);
+        assert_eq!(folder_number(&dir.path().join(".").join("notes")), number);
+        assert_ne!(folder_number(dir.path()), number);
+    }
 
     #[test]
     fn the_window_only_opens_its_own_pages() {

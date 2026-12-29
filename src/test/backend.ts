@@ -1,16 +1,23 @@
-import type { Look } from "../look";
-import type { Backend, Loaded } from "../storage/backend";
+import type { Backend, Loaded, Settings } from "../storage/backend";
 import type { BoardFile } from "../storage/boardFile";
+
+/** Everything that needs no waiting has happened after this. */
+const settle = () => new Promise((done) => setTimeout(done));
 
 /** A notes file in memory that can be told to fail. */
 export function fakeBackend(loaded: Loaded = { status: "ready", board: null, notice: null }) {
-  let mayClose: () => Promise<boolean> = async () => true;
+  let close = () => {};
+  let quit = () => {};
   const fake = {
     loaded,
     file: null as BoardFile | null,
     saves: 0,
     problem: null as string | null,
+    /** The app has ended. */
     closed: false,
+    hidden: false,
+    hasTray: false,
+    settings: { look: null, closeToTray: true, trayExplained: false } as Settings,
     async load() {
       return fake.loaded;
     },
@@ -20,20 +27,37 @@ export function fakeBackend(loaded: Loaded = { status: "ready", board: null, not
       fake.file = structuredClone(board);
       return { backupProblem: null };
     },
-    look: null as Look | null,
-    async setLook(look: Look) {
+    async loadSettings() {
+      return { settings: fake.settings, hasTray: fake.hasTray };
+    },
+    async saveSettings(settings: Settings) {
       if (fake.problem) throw fake.problem;
-      fake.look = look;
+      fake.settings = settings;
     },
-    async onClose(ask: () => Promise<boolean>) {
-      mayClose = ask;
+    async onClose(handle: () => void) {
+      close = handle;
     },
-    async closeNow() {
+    async onQuit(handle: () => void) {
+      quit = handle;
+    },
+    async hideToTray() {
+      fake.hidden = true;
+    },
+    async show() {
+      fake.hidden = false;
+    },
+    async endApp() {
       fake.closed = true;
     },
     /** What the X of the window does. */
     async clickClose() {
-      if (await mayClose()) fake.closed = true;
+      close();
+      await settle();
+    },
+    /** "Quit" in the menu of the tray icon. */
+    async clickQuit() {
+      quit();
+      await settle();
     },
   };
   return fake satisfies Backend;
