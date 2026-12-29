@@ -183,6 +183,43 @@ test("two notes are connected, and the arrow can be changed and deleted", async 
   expect(arrows()).toHaveLength(1);
 });
 
+test("an arrow keeps the dots it was drawn between", () => {
+  render(<App />);
+  act(() => {
+    for (const x of [200, 800]) addNote({ x, y: 300 });
+    select([]);
+  });
+  const [first, second] = notes();
+  const line = () => document.querySelector(".arrow-line")!.getAttribute("d")!;
+  /** Drags the dot on a side of the first note to a place on the second one. */
+  const draw = (side: string, to: { x: number; y: number }) => {
+    fireEvent.mouseEnter(nodeOf(first!.id).querySelector(".note-place")!);
+    const dot = nodeOf(first!.id).querySelector(`.react-flow__handle-${side}`)!;
+    // jsdom has no layout, so it does not know what is at a place.
+    document.elementFromPoint = () => nodeOf(second!.id);
+    drag(dot, { x: 200, y: 300 }, to, document.body);
+    Reflect.deleteProperty(document, "elementFromPoint");
+  };
+
+  // From the top dot to a place near the lower edge.
+  draw("top", { x: 790, y: 390 });
+  const arrow = () => Object.values(useApp.getState().board.arrows)[0]!;
+  expect(arrow()).toMatchObject({ from: first!.id, to: second!.id, fromSide: "top", toSide: "bottom" });
+  expect(line()).toMatch(/^M200,195L.*L800,405$/);
+
+  drag(nodeOf(second!.id), { x: 800, y: 300 }, { x: 805, y: 500 });
+  expect(line()).toMatch(/^M200,195L.*L800,605$/);
+
+  act(() => select([first!.id]));
+  act(groupSelection);
+  const groupId = notes()[0]!.groupId!;
+  act(() => toggleCollapsed(groupId));
+  expect(line()).not.toMatch(/^M200,195L/);
+  expect(line()).toMatch(/L800,605$/);
+  act(() => toggleCollapsed(groupId));
+  expect(line()).toMatch(/^M200,195L.*L800,605$/);
+});
+
 test("notes are grouped, collapsed, dragged as one and ungrouped", async () => {
   const user = userEvent.setup();
   render(<App />);

@@ -8,13 +8,14 @@ import {
   deleteNotes,
   dropExpired,
   editNote,
+  moveEnds,
   moveNotes,
   putNote,
   restoreNote,
   reverseArrow,
   setDirected,
 } from "./board";
-import { findFreeSpot, leavePoint, NOTE_HEIGHT, NOTE_WIDTH, noteRect, overlaps } from "./geometry";
+import { facingSide, findFreeSpot, nearestSide, NOTE_HEIGHT, NOTE_WIDTH, noteRect, overlaps } from "./geometry";
 import { addTags, searchKey, tagKey } from "./text";
 import { emptyBoard } from "./types";
 
@@ -43,7 +44,14 @@ describe("arrows", () => {
   const connected = connect(board, "ab", "a", "b");
 
   test("connect two notes and leave the notes themselves alone", () => {
-    expect(connected.arrows.ab).toEqual({ id: "ab", from: "a", to: "b", directed: true });
+    expect(connected.arrows.ab).toEqual({
+      id: "ab",
+      from: "a",
+      to: "b",
+      directed: true,
+      fromSide: null,
+      toSide: null,
+    });
     expect(connected.notes).toBe(board.notes);
   });
 
@@ -61,6 +69,31 @@ describe("arrows", () => {
     expect(deleteArrows(connected, ["ab"]).arrows).toEqual({});
   });
 
+  const attached = connect(board, "ab", "a", "b", "top", "right");
+
+  test("take their dots along when they turn around, and keep them without a direction", () => {
+    expect(reverseArrow(attached, "ab").arrows.ab).toEqual({
+      id: "ab",
+      from: "b",
+      to: "a",
+      directed: true,
+      fromSide: "right",
+      toSide: "top",
+    });
+    expect(setDirected(attached, "ab", false).arrows.ab).toMatchObject({ fromSide: "top", toSide: "right" });
+  });
+
+  test("keep their dots when a note is moved, or deleted and restored", () => {
+    expect(moveNotes(attached, new Map([["a", { x: 900, y: 0 }]])).arrows).toBe(attached.arrows);
+    expect(restoreNote(deleteNotes(attached, ["b"], 1), "b").arrows).toEqual(attached.arrows);
+  });
+
+  test("move to other dots, whichever note is named first", () => {
+    const next = moveEnds(attached, "ab", { b: "left", a: "bottom" });
+    expect(next.arrows.ab).toEqual({ ...attached.arrows.ab, fromSide: "bottom", toSide: "left" });
+    expect(moveEnds(attached, "ab", { a: "top", b: "right" })).toBe(attached);
+  });
+
   test("leave with a deleted note and come back with it, in any order", () => {
     for (const deletions of [[["a"], ["b"]], [["b"], ["a"]], [["a", "b"]]]) {
       for (const restores of [["a", "b"], ["b", "a"]]) {
@@ -74,11 +107,12 @@ describe("arrows", () => {
     }
   });
 
-  test("end at the edge of the note", () => {
-    const size = { width: 100, height: 50 };
-    expect(leavePoint({ x: 0, y: 0 }, size, { x: 400, y: 0 }, 5).x).toBeCloseTo(55);
-    expect(leavePoint({ x: 0, y: 0 }, size, { x: 0, y: -400 }, 5).y).toBeCloseTo(-30);
-    expect(leavePoint({ x: 0, y: 0 }, size, { x: 20, y: 0 }, 5)).toEqual({ x: 10, y: 0 });
+  test("find the dot next to a place, and the sides that look at each other", () => {
+    const note = noteRect({ x: 0, y: 0 });
+    expect(nearestSide(note, { x: 230, y: 90 })).toBe("right");
+    expect(nearestSide(note, { x: 100, y: 190 })).toBe("bottom");
+    const other = noteRect({ x: 100, y: -700 });
+    expect([facingSide(note, other), facingSide(other, note)]).toEqual(["top", "bottom"]);
   });
 });
 

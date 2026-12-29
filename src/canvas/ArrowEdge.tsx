@@ -1,30 +1,32 @@
 import type { EdgeProps } from "@xyflow/react";
 import { memo } from "react";
-import { leavePoint } from "../board/geometry";
-import type { Point } from "../board/types";
+import type { Rect } from "../board/types";
+import { drawHead, drawLine, middleOf, routeArrow } from "./arrowPath";
 import type { CanvasEdge } from "./edges";
 
-const GAP = 5;
-const HEAD_LENGTH = 13;
-const HEAD_WIDTH = 11;
+/** The box around the middle of a node, which is all that React Flow tells about it here. */
+function boxAround(x: number, y: number, { width, height }: { width: number; height: number }): Rect {
+  return { x: x - width / 2, y: y - height / 2, width, height };
+}
 
 export const ArrowEdge = memo(function ArrowEdge(props: EdgeProps<CanvasEdge>) {
-  const from = { x: props.sourceX, y: props.sourceY };
-  const to = { x: props.targetX, y: props.targetY };
-  const { arrows, fromSize, toSize, headAtFrom, headAtTo } = props.data!;
-  const start = leavePoint(from, fromSize, to, GAP);
-  const end = leavePoint(to, toSize, from, GAP);
-  const line = `M${start.x},${start.y}L${end.x},${end.y}`;
+  const { arrows, fromSize, toSize, fromSide, toSide, headAtFrom, headAtTo } = props.data!;
+  const points = routeArrow(
+    { rect: boxAround(props.sourceX, props.sourceY, fromSize), side: fromSide },
+    { rect: boxAround(props.targetX, props.targetY, toSize), side: toSide },
+  );
+  const line = drawLine(points);
+  const middle = middleOf(points);
 
   return (
     <>
       <path className="react-flow__edge-path arrow-line" d={line} />
-      {headAtTo && <path className="arrow-head" d={head(start, end)} />}
-      {headAtFrom && <path className="arrow-head" d={head(end, start)} />}
+      {headAtTo && <path className="arrow-head" d={drawHead(points)} />}
+      {headAtFrom && <path className="arrow-head" d={drawHead(points.toReversed())} />}
       {/* Wide and invisible, so that the thin line is easy to click. */}
       <path className="arrow-target" d={line} />
       {arrows.length > 1 && (
-        <g transform={`translate(${(start.x + end.x) / 2},${(start.y + end.y) / 2})`}>
+        <g transform={`translate(${middle.x},${middle.y})`}>
           <title>Expand the group to see each of these arrows</title>
           <circle className="arrow-count" r={11} />
           <text className="arrow-count-text" textAnchor="middle" dy="0.35em">
@@ -35,17 +37,3 @@ export const ArrowEdge = memo(function ArrowEdge(props: EdgeProps<CanvasEdge>) {
     </>
   );
 });
-
-/** A triangle with its tip at `tip`. */
-function head(from: Point, tip: Point): string {
-  const length = Math.hypot(tip.x - from.x, tip.y - from.y) || 1;
-  const ux = (tip.x - from.x) / length;
-  const uy = (tip.y - from.y) / length;
-  const base = { x: tip.x - ux * HEAD_LENGTH, y: tip.y - uy * HEAD_LENGTH };
-  const side = { x: (-uy * HEAD_WIDTH) / 2, y: (ux * HEAD_WIDTH) / 2 };
-  return (
-    `M${tip.x},${tip.y}` +
-    `L${base.x + side.x},${base.y + side.y}` +
-    `L${base.x - side.x},${base.y - side.y}Z`
-  );
-}

@@ -27,6 +27,9 @@ export interface Group {
   collapsed: boolean;
 }
 
+/** The four sides of a note. Each has a dot in its middle where arrows can start and end. */
+export type Side = "top" | "right" | "bottom" | "left";
+
 /** Connects two notes. At most one per pair of notes. */
 export interface Arrow {
   id: string;
@@ -34,6 +37,9 @@ export interface Arrow {
   to: string;
   /** Without a direction it is drawn as a plain line; `from` and `to` then only name the ends. */
   directed: boolean;
+  /** Where the arrow is attached. Without a choice of the user, null, it takes the side that faces the other note. */
+  fromSide: Side | null;
+  toSide: Side | null;
 }
 
 /** A note in the "Recently deleted" list. */

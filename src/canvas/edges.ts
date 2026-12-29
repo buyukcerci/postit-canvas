@@ -2,7 +2,7 @@ import type { Edge } from "@xyflow/react";
 import { NOTE_HEIGHT, NOTE_WIDTH } from "../board/geometry";
 import { COLLAPSED_SIZE, visibleEnd } from "../board/groups";
 import { noteTitle } from "../board/text";
-import type { Arrow, Board } from "../board/types";
+import type { Arrow, Board, Side } from "../board/types";
 import type { AppState } from "../state/store";
 import { CENTER } from "./nodes";
 
@@ -13,6 +13,9 @@ type ArrowEdgeData = {
   arrows: Arrow[];
   fromSize: Size;
   toSize: Size;
+  /** Null lets the line choose, as in arrowPath.ts. */
+  fromSide: Side | null;
+  toSide: Side | null;
   headAtFrom: boolean;
   headAtTo: boolean;
 };
@@ -80,6 +83,8 @@ function arrowEdge(
   const pointsTo = (end: string) =>
     arrows.some(({ directed, to }) => directed && visibleEnd(board, to) === end);
   const size = (end: string) => (board.notes[end] ? NOTE_SIZE : COLLAPSED_SIZE);
+  // The dots are on the notes: a collapsed group has none, and several arrows may use different ones.
+  const [only] = arrows.length === 1 ? arrows : [];
   return {
     id,
     type: "arrow",
@@ -93,6 +98,8 @@ function arrowEdge(
       arrows,
       fromSize: size(from),
       toSize: size(to),
+      fromSide: only && board.notes[from] ? only.fromSide : null,
+      toSide: only && board.notes[to] ? only.toSide : null,
       headAtFrom: pointsTo(from),
       headAtTo: pointsTo(to),
     },

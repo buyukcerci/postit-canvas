@@ -593,6 +593,10 @@ dialog::backdrop {
   fill: var(--xy-edge-stroke);
 }
 
+.react-flow__connection .arrow-head {
+  fill: var(--xy-connectionline-stroke);
+}
+
 .react-flow__edge.selected .arrow-line,
 .react-flow__edge:focus-visible .arrow-line {
   stroke-width: 3;

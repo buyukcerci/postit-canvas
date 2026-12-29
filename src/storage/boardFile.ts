@@ -3,7 +3,7 @@ import type { Arrow, Board, DeletedNote, Group, Note } from "../board/types";
 
 /** The content of the notes file. The Rust side (src-tauri/src/board.rs) checks every field. */
 export interface BoardFile {
-  version: 1;
+  version: 2;
   notes: Note[];
   groups: Group[];
   arrows: Arrow[];
@@ -12,7 +12,7 @@ export interface BoardFile {
 
 export function toFile(board: Board): BoardFile {
   return {
-    version: 1,
+    version: 2,
     notes: Object.values(board.notes),
     groups: Object.values(board.groups),
     arrows: Object.values(board.arrows),

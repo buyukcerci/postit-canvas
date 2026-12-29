@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "notes": [
+    {
+      "id": "note-1",
+      "x": -120.5,
+      "y": 40,
+      "title": "Özet",
+      "body": "First line\nSecond line",
+      "tags": ["work", "iş"],
+      "groupId": "group-1",
+      "createdAt": 1798550000000,
+      "updatedAt": 1798560000000
+    },
+    {
+      "id": "note-2",
+      "x": 300,
+      "y": 40,
+      "title": "",
+      "body": "",
+      "tags": [],
+      "groupId": null,
+      "createdAt": 1798550000000,
+      "updatedAt": 1798550000000
+    }
+  ],
+  "groups": [{ "id": "group-1", "name": "Plans", "collapsed": true }],
+  "arrows": [{ "id": "arrow-1", "from": "note-1", "to": "note-2", "directed": true }],
+  "deleted": [
+    {
+      "note": {
+        "id": "note-3",
+        "x": 0,
+        "y": 500,
+        "title": "Gone",
+        "body": "",
+        "tags": [],
+        "groupId": "group-gone",
+        "createdAt": 1798550000000,
+        "updatedAt": 1798550000000
+      },
+      "deletedAt": 1798560000000,
+      "arrows": [{ "id": "arrow-2", "from": "note-3", "to": "note-1", "directed": false }]
+    }
+  ]
+}

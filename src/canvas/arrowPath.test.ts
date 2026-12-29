@@ -1,0 +1,145 @@
+import { describe, expect, test } from "vitest";
+import { contains, dotOf, noteRect } from "../board/geometry";
+import type { Point, Rect, Side } from "../board/types";
+import { drawHead, drawLine, middleOf, routeArrow } from "./arrowPath";
+
+const sides: Side[] = ["top", "right", "bottom", "left"];
+const a = noteRect({ x: 0, y: 0 });
+
+/** Places along a drawn line, with the round corners as the browser draws them. */
+function placesOn(line: string): Point[] {
+  const places: Point[] = [];
+  let at = { x: 0, y: 0 };
+  for (const [, kind, numbers] of line.matchAll(/([MLQ])([^MLQ]+)/g)) {
+    const [x1, y1, x2, y2] = numbers!.split(/[ ,]/).map(Number) as [number, number, number, number];
+    const [bend, end] = kind === "Q" ? [{ x: x1, y: y1 }, { x: x2, y: y2 }] : [at, { x: x1, y: y1 }];
+    for (let step = 0; step <= 20; step++) {
+      const t = step / 20;
+      const mix = (from: number, middle: number, to: number) =>
+        kind === "Q" ? (1 - t) ** 2 * from + 2 * t * (1 - t) * middle + t ** 2 * to : from + t * (to - from);
+      if (kind !== "M") places.push({ x: mix(at.x, bend.x, end.x), y: mix(at.y, bend.y, end.y) });
+    }
+    at = end;
+  }
+  return places;
+}
+
+const near = (point: Point, other: Point) => Math.hypot(point.x - other.x, point.y - other.y);
+
+/** How far a place is from a note, 0 when it is on it. */
+const awayFrom = ({ x, y, width, height }: Rect, place: Point) =>
+  Math.hypot(
+    Math.max(x - place.x, 0, place.x - x - width),
+    Math.max(y - place.y, 0, place.y - y - height),
+  );
+
+describe("an arrow between notes that touch, overlap or almost touch", () => {
+  const others: [string, Rect][] = [
+    ["overlap at a corner", noteRect({ x: 200, y: 100 })],
+    ["overlap at a corner, just below a dot", noteRect({ x: 200, y: 110 })],
+    ["overlap a lot", noteRect({ x: -60, y: 50 })],
+    ["touch side by side", noteRect({ x: 240, y: 0 })],
+    ["touch above, moved sideways", noteRect({ x: 130, y: -200 })],
+    ["have 1 between them", noteRect({ x: 241, y: 0 })],
+    ["have 4 between them, one lower", noteRect({ x: 244, y: 70 })],
+    ["have 3 between them, above", noteRect({ x: -50, y: -203 })],
+    ["overlap, with a corner next to a dot", noteRect({ x: -29, y: -101 })],
+    ["have 6 between them, with an edge in line with a dot", noteRect({ x: -120, y: -206 })],
+  ];
+  const cases = others.flatMap(([how, b]) =>
+    sides.flatMap((from) => sides.map((to) => [from, to, how, b] as const)),
+  );
+  // A dot that lies under the other note cannot be reached.
+  const reachable = cases.filter(
+    ([from, to, , b]) => !contains(b, dotOf(a, from, 0.5)) && !contains(a, dotOf(b, to, 0.5)),
+  );
+
+  test.each(reachable)("from %s to %s when they %s is all in sight", (fromSide, toSide, _, b) => {
+    const points = routeArrow({ rect: a, side: fromSide }, { rect: b, side: toSide });
+    for (const place of placesOn(drawLine(points))) {
+      expect(Math.min(awayFrom(a, place), awayFrom(b, place))).toBeGreaterThan(0);
+    }
+    for (const [rect, side, first, second] of [
+      [a, fromSide, points[0]!, points[1]!],
+      [b, toSide, points.at(-1)!, points.at(-2)!],
+    ] as const) {
+      const dot = dotOf(rect, side);
+      const along = side === "left" || side === "right" ? "y" : "x";
+      expect(first[along]).toBeCloseTo(dot[along]);
+      expect(second[along]).toBeCloseTo(dot[along]);
+      expect(near(second, dot)).toBeGreaterThan(near(first, dot));
+    }
+  });
+
+  test.each([0, 1, 2, 4])("keeps its distance on the outside with %s between the notes", (gap) => {
+    const b = noteRect({ x: 240 + gap, y: 0 });
+    for (const [from, to] of [["left", "right"], ["top", "top"], ["top", "right"], ["bottom", "top"]] as const) {
+      const points = routeArrow({ rect: a, side: from }, { rect: b, side: to });
+      const [start, end] = [dotOf(a, from), dotOf(b, to)];
+      for (const place of placesOn(drawLine(points))) {
+        // Only the straight pieces at the dots are closer.
+        if (Math.min(near(place, start), near(place, end)) < 30) continue;
+        expect(Math.min(awayFrom(a, place), awayFrom(b, place))).toBeGreaterThan(20);
+      }
+    }
+  });
+});
+
+describe("an arrow between two dots", () => {
+  const others: [string, Rect][] = [
+    ["right", noteRect({ x: 500, y: 0 })],
+    ["left and a little lower", noteRect({ x: -400, y: 60 })],
+    ["above", noteRect({ x: 30, y: -500 })],
+    ["below on the right", noteRect({ x: 600, y: 700 })],
+    ["right with the usual gap", noteRect({ x: 264, y: 0 })],
+    ["below, very close", noteRect({ x: 100, y: 206 })],
+  ];
+  const cases = others.flatMap(([place, b]) =>
+    sides.flatMap((from) => sides.map((to) => [from, to, place, b] as const)),
+  );
+
+  test.each(cases)("from %s to %s of a note %s crosses neither note", (fromSide, toSide, _, b) => {
+    const points = routeArrow({ rect: a, side: fromSide }, { rect: b, side: toSide });
+    const places = placesOn(drawLine(points));
+    for (const place of places) {
+      expect(contains(a, place)).toBe(false);
+      expect(contains(b, place)).toBe(false);
+    }
+    expect(near(places[0]!, dotOf(a, fromSide))).toBeLessThanOrEqual(5);
+    expect(near(places.at(-1)!, dotOf(b, toSide))).toBeLessThanOrEqual(5);
+    // Both ends are straight outside of their dot, so the head points into the note.
+    for (const [rect, side, first, second] of [
+      [a, fromSide, points[0]!, points[1]!],
+      [b, toSide, points.at(-1)!, points.at(-2)!],
+    ] as const) {
+      const dot = dotOf(rect, side);
+      const isAcross = side === "left" || side === "right";
+      expect(isAcross ? first.y : first.x).toBeCloseTo(isAcross ? dot.y : dot.x);
+      expect(isAcross ? second.y : second.x).toBeCloseTo(isAcross ? dot.y : dot.x);
+      expect(near(second, dot)).toBeGreaterThan(near(first, dot));
+    }
+  });
+});
+
+test("without chosen dots it joins the sides that face each other, straight when it can", () => {
+  const right = routeArrow({ rect: a, side: null }, { rect: noteRect({ x: 500, y: 0 }), side: null });
+  expect(drawLine(right)).toMatch(/^M245,100L/);
+  for (const { y } of placesOn(drawLine(right))) expect(y).toBeCloseTo(100);
+  const above = routeArrow({ rect: a, side: null }, { rect: noteRect({ x: 0, y: -500 }), side: null });
+  expect([above[0], above.at(-1)]).toEqual([{ x: 120, y: -5 }, { x: 120, y: -295 }]);
+});
+
+test("with one chosen dot the other end faces the place where the line leaves", () => {
+  const b = noteRect({ x: 500, y: 0 });
+  const points = routeArrow({ rect: a, side: null }, { rect: b, side: "top" });
+  expect(points.at(-1)).toEqual({ x: 620, y: -5 });
+  expect(points[0]).toEqual({ x: 245, y: 100 });
+});
+
+test("notes on top of each other still have a line that can be drawn", () => {
+  for (const at of [{ x: 0, y: 0 }, { x: 100, y: 50 }, { x: 240, y: 0 }]) {
+    const points = routeArrow({ rect: a, side: null }, { rect: noteRect(at), side: null });
+    const { x, y } = middleOf(points);
+    expect(`${drawLine(points)}${drawHead(points)}${x}${y}`).not.toMatch(/NaN|Infinity|undefined/);
+  }
+});

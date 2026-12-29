@@ -530,6 +530,37 @@ mod tests {
     }
 
     #[test]
+    fn a_file_of_version_1_is_opened_and_kept_as_a_copy() {
+        let old = include_bytes!("../../src/storage/sample-board-v1.json");
+        let (_dir, storage) = folder_with(0);
+        fs::create_dir_all(&storage.dir).unwrap();
+        fs::write(storage.main_file(), old).unwrap();
+
+        let mut storage = reopened(&storage);
+        let Loaded::Ready {
+            board: Some(found),
+            notice: None,
+        } = storage.load_at(START)
+        else {
+            panic!("not loaded");
+        };
+        assert_eq!(fs::read(storage.main_file()).unwrap(), old);
+        storage.save_at(&found, minutes(1)).unwrap();
+        let (_, copy) = storage.backups().unwrap().pop().unwrap();
+        assert_eq!(fs::read(copy).unwrap(), old);
+
+        // The copy is still of use when the new file is lost.
+        fs::write(storage.main_file(), b"{").unwrap();
+        let Loaded::Ready {
+            board: restored, ..
+        } = reopened(&storage).load_at(minutes(2))
+        else {
+            panic!("not restored");
+        };
+        assert_eq!(restored, Some(found));
+    }
+
+    #[test]
     fn a_file_from_a_newer_version_is_never_changed() {
         let newer = br#"{"version":99,"somethingNew":true}"#;
         let (_dir, mut storage) = folder_with(1);

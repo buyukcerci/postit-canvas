@@ -12,6 +12,7 @@ import {
   selectAll,
   stopEditing,
   toggleCollapsed,
+  toggleDirected,
   undo,
   useApp,
   writeNote,
@@ -142,6 +143,32 @@ test("hidden notes are not selected, and select all takes their group instead", 
   select([a]);
   undo();
   expect(state().board.groups[groupId]!.collapsed).toBe(false);
+});
+
+test("drawing an arrow again moves its ends in one step and keeps the rest", () => {
+  const [a, b] = [newNote("A"), newNote("B")];
+  connectNotes(a, b, { from: "right", to: "left" });
+  const [first] = Object.values(state().board.arrows);
+  expect(first).toMatchObject({ from: a, to: b, fromSide: "right", toSide: "left" });
+  toggleDirected(first!.id);
+  const before = state().board;
+  const steps = state().past.length;
+
+  // From the other note this time.
+  connectNotes(b, a, { from: "top", to: "bottom" });
+  const moved = { ...first, directed: false, fromSide: "bottom", toSide: "top" };
+  expect(state().board.arrows).toEqual({ [first!.id]: moved });
+  expect([...state().selection]).toEqual([first!.id]);
+  expect(state().past).toHaveLength(steps + 1);
+  undo();
+  expect(state().board).toBe(before);
+  redo();
+  expect(state().board.arrows).toEqual({ [first!.id]: moved });
+
+  // The key L names no dots, so it leaves them alone.
+  connectNotes(a, b);
+  expect(state().board.arrows).toEqual({ [first!.id]: moved });
+  expect(state().toast?.text).toBe("These notes are already connected");
 });
 
 test("an arrow that a redo hides in a collapsed group cannot be deleted unseen", () => {

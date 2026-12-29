@@ -44,9 +44,9 @@ async function drag(page, from, to) {
   await page.waitForTimeout(100);
 }
 
-/** Pulls an arrow out of the right side of a note. */
-async function dragDot(page, title, to) {
-  const dots = note(page, title).locator("..").locator(".react-flow__handle-right");
+/** Pulls an arrow out of a side of a note, the right one if none is given. */
+async function dragDot(page, title, to, side = "right") {
+  const dots = note(page, title).locator("..").locator(`.react-flow__handle-${side}`);
   // The real mouse of the computer can take the hover away, so try more than once.
   for (let attempt = 0; attempt < 10 && !(await dots.count()); attempt++) {
     await page.mouse.move(600, 740);
@@ -55,6 +55,15 @@ async function dragDot(page, title, to) {
   }
   const dot = await dots.boundingBox();
   await drag(page, { x: dot.x + 5, y: dot.y + 5 }, to);
+}
+
+/** Where the only arrow is in the window, from 0 at its start to 1 at its end. */
+function placeOnArrow(page, share) {
+  return page.locator(".arrow-line").evaluate((line, share) => {
+    const place = line.getPointAtLength(line.getTotalLength() * share);
+    const { x, y } = place.matrixTransform(line.getScreenCTM());
+    return { x, y };
+  }, share);
 }
 
 check("notes can be made, dragged, looked around and deleted", async ({ open }) => {
@@ -158,12 +167,44 @@ check("notes are connected by dragging, and the arrow follows them", async ({ op
 
   // A click on the line itself, not on a button.
   await page.mouse.click(400, 600);
-  const box = await line.boundingBox();
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const { x, y } = await placeOnArrow(page, 0.4);
+  await page.mouse.click(x, y);
   await page.getByRole("button", { name: "Make undirected" }).click();
   await expectCount(page, ".arrow-head", 0);
   await page.keyboard.press("Delete");
   await expectCount(page, ".arrow-line", 0);
+});
+
+check("an arrow stays at the dots it was drawn between, also after a restart", async ({ open }) => {
+  /** How far the ends of the line are from the middle of a side of the notes. */
+  const expectEnds = async (page, fromSide, toSide) => {
+    const ends = [await placeOnArrow(page, 0), await placeOnArrow(page, 1)];
+    for (const [index, [title, side]] of [["From", fromSide], ["To", toSide]].entries()) {
+      const box = await note(page, title).boundingBox();
+      const [across, down] = { left: [0, 0.5], right: [1, 0.5], top: [0.5, 0], bottom: [0.5, 1] }[side];
+      const dot = { x: box.x + box.width * across, y: box.y + box.height * down };
+      const away = Math.hypot(ends[index].x - dot.x, ends[index].y - dot.y);
+      assert.ok(away < 7, `the ${side} dot of ${title} is ${away} away`);
+    }
+  };
+  const first = await open();
+  await addNoteAt(first.page, 450, 250, "From");
+  await addNoteAt(first.page, 900, 500, "To");
+  // Near the lower edge, not on a dot.
+  await dragDot(first.page, "From", { x: 880, y: 590 }, "left");
+  await expectEnds(first.page, "left", "bottom");
+  // Again, to the dot on the right side.
+  const to = await note(first.page, "To").boundingBox();
+  await dragDot(first.page, "From", { x: to.x + to.width + 4, y: to.y + to.height / 2 }, "top");
+  await expectCount(first.page, ".arrow-line", 1);
+  await expectEnds(first.page, "top", "right");
+  await drag(first.page, { x: 900, y: 500 }, { x: 700, y: 550 });
+  await expectEnds(first.page, "top", "right");
+  await first.close();
+
+  const { page } = await open();
+  await note(page, "To").waitFor();
+  await expectEnds(page, "top", "right");
 });
 
 check("a group collapses with its arrows, moves as one and comes back", async ({ open }) => {

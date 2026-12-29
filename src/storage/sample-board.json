@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "notes": [
     {
       "id": "note-1",
@@ -25,7 +25,7 @@
     }
   ],
   "groups": [{ "id": "group-1", "name": "Plans", "collapsed": true }],
-  "arrows": [{ "id": "arrow-1", "from": "note-1", "to": "note-2", "directed": true }],
+  "arrows": [{ "id": "arrow-1", "from": "note-1", "to": "note-2", "directed": true, "fromSide": "right", "toSide": "top" }],
   "deleted": [
     {
       "note": {
@@ -40,7 +40,7 @@
         "updatedAt": 1798550000000
       },
       "deletedAt": 1798560000000,
-      "arrows": [{ "id": "arrow-2", "from": "note-3", "to": "note-1", "directed": false }]
+      "arrows": [{ "id": "arrow-2", "from": "note-3", "to": "note-1", "directed": false, "fromSide": null, "toSide": null }]
     }
   ]
 }

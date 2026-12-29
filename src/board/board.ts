@@ -1,5 +1,5 @@
 import { withoutEmptyGroups } from "./groups";
-import type { Arrow, Board, DeletedNote, Note, Point } from "./types";
+import type { Arrow, Board, DeletedNote, Note, Point, Side } from "./types";
 
 export function createNote(id: string, at: Point, now: number): Note {
   return {
@@ -93,10 +93,27 @@ export function findArrow(board: Board, a: string, b: string): Arrow | undefined
 }
 
 /** Adds an arrow, unless the notes are connected already. The notes themselves stay as they are. */
-export function connect(board: Board, id: string, from: string, to: string): Board {
+export function connect(
+  board: Board,
+  id: string,
+  from: string,
+  to: string,
+  fromSide: Side | null = null,
+  toSide: Side | null = null,
+): Board {
   if (from === to || !board.notes[from] || !board.notes[to]) return board;
   if (findArrow(board, from, to)) return board;
-  return { ...board, arrows: { ...board.arrows, [id]: { id, from, to, directed: true } } };
+  const arrow = { id, from, to, directed: true, fromSide, toSide };
+  return { ...board, arrows: { ...board.arrows, [id]: arrow } };
+}
+
+/** Attaches an arrow to other dots, given by the ids of its two notes. */
+export function moveEnds(board: Board, id: string, sides: Record<string, Side | null>): Board {
+  const arrow = board.arrows[id];
+  if (!arrow) return board;
+  const { [arrow.from]: fromSide = arrow.fromSide, [arrow.to]: toSide = arrow.toSide } = sides;
+  if (fromSide === arrow.fromSide && toSide === arrow.toSide) return board;
+  return { ...board, arrows: { ...board.arrows, [id]: { ...arrow, fromSide, toSide } } };
 }
 
 export function setDirected(board: Board, id: string, directed: boolean): Board {
@@ -108,7 +125,13 @@ export function setDirected(board: Board, id: string, directed: boolean): Board 
 export function reverseArrow(board: Board, id: string): Board {
   const arrow = board.arrows[id];
   if (!arrow?.directed) return board;
-  const reversed = { ...arrow, from: arrow.to, to: arrow.from };
+  const reversed = {
+    ...arrow,
+    from: arrow.to,
+    to: arrow.from,
+    fromSide: arrow.toSide,
+    toSide: arrow.fromSide,
+  };
   return { ...board, arrows: { ...board.arrows, [id]: reversed } };
 }
 

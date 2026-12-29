@@ -1,4 +1,4 @@
-import type { Point, Rect } from "./types";
+import type { Point, Rect, Side } from "./types";
 
 /** Every note has the same size, so positions and frames can be computed without measuring the page. */
 export const NOTE_WIDTH = 240;
@@ -40,24 +40,56 @@ export function centerOf(rect: Rect): Point {
   return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
 }
 
-/** Where a line from the middle of a box towards `target` leaves the box, `gap` outside of it. */
-export function leavePoint(
-  center: Point,
-  size: { width: number; height: number },
-  target: Point,
-  gap: number,
-): Point {
-  const dx = target.x - center.x;
-  const dy = target.y - center.y;
-  const distance = Math.hypot(dx, dy);
-  if (distance === 0) return center;
-  const share = Math.min(
-    dx === 0 ? Infinity : size.width / 2 / Math.abs(dx),
-    dy === 0 ? Infinity : size.height / 2 / Math.abs(dy),
+const sides: Side[] = ["right", "left", "bottom", "top"];
+
+/** The middle of a side, or a place that far outside of it. */
+export function dotOf(rect: Rect, side: Side, outside = 0): Point {
+  const { x, y } = centerOf(rect);
+  switch (side) {
+    case "right":
+      return { x: rect.x + rect.width + outside, y };
+    case "left":
+      return { x: rect.x - outside, y };
+    case "bottom":
+      return { x, y: rect.y + rect.height + outside };
+    case "top":
+      return { x, y: rect.y - outside };
+  }
+}
+
+/** The side whose dot is closest to a point. */
+export function nearestSide(rect: Rect, point: Point): Side {
+  const distance = (side: Side) => {
+    const dot = dotOf(rect, side);
+    return Math.hypot(dot.x - point.x, dot.y - point.y);
+  };
+  return sides.reduce((best, side) => (distance(side) < distance(best) ? side : best));
+}
+
+/** How far a box lies away from a side of another one. Negative when it does not lie on that side. */
+export function distanceFrom(rect: Rect, side: Side, other: Rect): number {
+  switch (side) {
+    case "right":
+      return other.x - (rect.x + rect.width);
+    case "left":
+      return rect.x - (other.x + other.width);
+    case "bottom":
+      return other.y - (rect.y + rect.height);
+    case "top":
+      return rect.y - (other.y + other.height);
+  }
+}
+
+/** The side that looks towards the other box. Of two boxes the sides always look at each other. */
+export function facingSide(rect: Rect, other: Rect): Side {
+  return sides.reduce((best, side) =>
+    distanceFrom(rect, side, other) > distanceFrom(rect, best, other) ? side : best,
   );
-  // Never past the middle between the two, also when the boxes overlap.
-  const part = Math.min(share + gap / distance, 0.5);
-  return { x: center.x + dx * part, y: center.y + dy * part };
+}
+
+/** The free space between two boxes, seen from the side or from above. Zero or less when they touch. */
+export function spaceBetween(a: Rect, b: Rect): number {
+  return Math.max(...sides.map((side) => distanceFrom(a, side, b)));
 }
 
 /** The free place for `size` that is closest to `wanted`, looking in growing rings around it. */

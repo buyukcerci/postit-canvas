@@ -1,17 +1,17 @@
 import {
   Background,
-  ConnectionLineType,
   ConnectionMode,
   Controls,
   ReactFlow,
   useReactFlow,
   type OnConnectEnd,
+  type OnConnectStart,
   type OnEdgesChange,
   type OnNodesChange,
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { noteRect } from "../board/geometry";
-import type { Board, Point } from "../board/types";
+import { nearestSide, noteRect } from "../board/geometry";
+import type { Board, Point, Side } from "../board/types";
 import { groupFrames, notesOf } from "../board/groups";
 import {
   addNote,
@@ -26,6 +26,7 @@ import {
 import { ArrowEdge } from "./ArrowEdge";
 import { createEdgeBuilder, type CanvasEdge } from "./edges";
 import { GroupNode } from "./GroupNode";
+import { NewArrow, nodeAt, StartSide } from "./NewArrow";
 import { NoteNode } from "./NoteNode";
 import { createNodeBuilder, type CanvasNode, type DragPositions } from "./nodes";
 import { useCanvasView } from "./useCanvasView";
@@ -78,7 +79,9 @@ export function Canvas() {
   const isDragging = useRef(false);
   const [buildNodes] = useState(createNodeBuilder);
   const [buildEdges] = useState(createEdgeBuilder);
-  const [connecting, setConnecting] = useState(false);
+  const [startSide, setStartSide] = useState<Side | null>(null);
+  // React Flow goes on with the handlers from the start of the drag, and those see only this.
+  const draggedSide = useRef<Side | null>(null);
   const [defaultViewport] = useState(loadViewport);
   const { screenToFlowPosition } = useReactFlow();
   const view = useCanvasView();
@@ -128,14 +131,27 @@ export function Canvas() {
     changeSelection(changes.getByType("select"));
   }, []);
 
-  // The end can be anywhere on a note, so the user does not have to aim at one of the dots.
-  const onConnectEnd: OnConnectEnd = useCallback((event, { fromNode }) => {
-    setConnecting(false);
-    const { clientX, clientY } = "changedTouches" in event ? event.changedTouches[0]! : event;
-    const target = document.elementFromPoint(clientX, clientY)?.closest("[data-id].react-flow__node");
-    const id = target?.getAttribute("data-id");
-    if (fromNode && id) connectNotes(fromNode.id, id);
+  const onConnectStart: OnConnectStart = useCallback((event) => {
+    const dot = (event.target as Element).closest<HTMLElement>("[data-handlepos]");
+    draggedSide.current = (dot?.dataset.handlepos as Side | undefined) ?? null;
+    setStartSide(draggedSide.current);
   }, []);
+
+  // The end can be anywhere on a note, so the user does not have to aim at one of the dots.
+  const onConnectEnd: OnConnectEnd = useCallback(
+    (event, { fromNode }) => {
+      const from = draggedSide.current;
+      draggedSide.current = null;
+      setStartSide(null);
+      const { clientX: x, clientY: y } = "changedTouches" in event ? event.changedTouches[0]! : event;
+      const id = nodeAt({ x, y });
+      if (!fromNode || !id) return;
+      const note = useApp.getState().board.notes[id];
+      const to = note ? nearestSide(noteRect(note), screenToFlowPosition({ x, y })) : null;
+      connectNotes(fromNode.id, id, { from, to });
+    },
+    [screenToFlowPosition],
+  );
 
   const onDoubleClick = (event: MouseEvent) => {
     if (!(event.target as Element).classList.contains("react-flow__pane")) return;
@@ -143,50 +159,52 @@ export function Canvas() {
   };
 
   return (
-    <div className={connecting ? "canvas is-connecting" : "canvas"} onDoubleClick={onDoubleClick}>
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        connectionMode={ConnectionMode.Loose}
-        connectionLineType={ConnectionLineType.Straight}
-        connectionRadius={0}
-        connectOnClick={false}
-        onConnectStart={() => setConnecting(true)}
-        onConnectEnd={onConnectEnd}
-        onNodeDoubleClick={(event, node) => {
-          if (useApp.getState().editing?.id === node.id) return;
-          const target = event.target as Element;
-          if (target.closest("button")) return;
-          if (node.type === "noteGroup" && node.data.group.collapsed) {
-            toggleCollapsed(node.id);
-            return;
-          }
-          const field = target.closest(".note-tags")
-            ? "tags"
-            : target.closest(".note-body")
-              ? "body"
-              : "title";
-          startEditing(node.id, field);
-        }}
-        onMoveEnd={(_event, viewport) => saveViewport(viewport)}
-        defaultViewport={defaultViewport}
-        // Dragging many notes and writing stay smooth with a thousand notes. See "npm run measure".
-        onlyRenderVisibleElements
-        minZoom={MIN_ZOOM}
-        maxZoom={MAX_ZOOM}
-        elevateNodesOnSelect={false}
-        zoomOnDoubleClick={false}
-        deleteKeyCode={null}
-        multiSelectionKeyCode={multiSelectKeys}
-        proOptions={proOptions}
-      >
-        <Background gap={24} size={2} />
-        <Controls showInteractive={false} showFitView={false} position="bottom-right" />
-      </ReactFlow>
+    <div className={startSide ? "canvas is-connecting" : "canvas"} onDoubleClick={onDoubleClick}>
+      <StartSide value={startSide}>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          connectionMode={ConnectionMode.Loose}
+          connectionLineComponent={NewArrow}
+          connectionRadius={0}
+          connectOnClick={false}
+          onConnectStart={onConnectStart}
+          onConnectEnd={onConnectEnd}
+          onNodeDoubleClick={(event, node) => {
+            if (useApp.getState().editing?.id === node.id) return;
+            const target = event.target as Element;
+            if (target.closest("button")) return;
+            if (node.type === "noteGroup" && node.data.group.collapsed) {
+              toggleCollapsed(node.id);
+              return;
+            }
+            const field = target.closest(".note-tags")
+              ? "tags"
+              : target.closest(".note-body")
+                ? "body"
+                : "title";
+            startEditing(node.id, field);
+          }}
+          onMoveEnd={(_event, viewport) => saveViewport(viewport)}
+          defaultViewport={defaultViewport}
+          // Dragging many notes and writing stay smooth with a thousand notes. See "npm run measure".
+          onlyRenderVisibleElements
+          minZoom={MIN_ZOOM}
+          maxZoom={MAX_ZOOM}
+          elevateNodesOnSelect={false}
+          zoomOnDoubleClick={false}
+          deleteKeyCode={null}
+          multiSelectionKeyCode={multiSelectKeys}
+          proOptions={proOptions}
+        >
+          <Background gap={24} size={2} />
+          <Controls showInteractive={false} showFitView={false} position="bottom-right" />
+        </ReactFlow>
+      </StartSide>
       {nodes.length === 0 && (
         <p className="empty-hint">
           Double-click anywhere to add your first note, or press <kbd>N</kbd>

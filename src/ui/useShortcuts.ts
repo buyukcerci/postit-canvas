@@ -47,7 +47,7 @@ export const shortcuts: [keys: string, action: string][] = [
 export const mouseTips: [gesture: string, action: string][] = [
   ["Double-click the canvas", "New note at that place"],
   ["Double-click a note", "Write in it"],
-  ["Drag a dot on the edge of a note", "Connect it with another note"],
+  ["Drag a dot on the edge of a note", "Connect it with another note, or move their arrow"],
   ["Drag a note into a group", "Add it to the group"],
   ["Drag the name of a group", "Move all its notes"],
   ["Drag the canvas", "Look around"],

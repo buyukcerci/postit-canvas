@@ -2,11 +2,14 @@
 
 use std::collections::HashSet;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Raise this when an older app could no longer read the file or would lose
 /// something by saving it. An app never overwrites a file with a higher version.
-pub const FORMAT_VERSION: u32 = 1;
+///
+/// - 1: the first one, written by app 0.1.0.
+/// - 2: arrows can be attached to a side of a note.
+pub const FORMAT_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,11 +43,32 @@ pub struct Group {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Arrow {
     pub id: String,
     pub from: String,
     pub to: String,
     pub directed: bool,
+    #[serde(default, deserialize_with = "known_side")]
+    pub from_side: Option<Side>,
+    #[serde(default, deserialize_with = "known_side")]
+    pub to_side: Option<Side>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+/// Anything else than a side means that the app chooses one. A wrong value here
+/// is no reason to call the whole file damaged.
+fn known_side<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Side>, D::Error> {
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,6 +92,7 @@ struct Header {
     version: u64,
 }
 
+/// Reads this and every older version. The board always has the current one.
 pub fn read(bytes: &[u8]) -> Content {
     match serde_json::from_slice::<Header>(bytes) {
         Ok(header) if header.version > u64::from(FORMAT_VERSION) => return Content::Newer,
@@ -76,7 +101,10 @@ pub fn read(bytes: &[u8]) -> Content {
         Err(_) => return Content::Damaged,
     }
     match serde_json::from_slice::<BoardFile>(bytes) {
-        Ok(board) if has_unique_ids(&board) => Content::Good(board),
+        Ok(board) if has_unique_ids(&board) => Content::Good(BoardFile {
+            version: FORMAT_VERSION,
+            ..board
+        }),
         _ => Content::Damaged,
     }
 }
@@ -142,6 +170,39 @@ pub mod tests {
         assert_eq!(written, as_floats(sample));
     }
 
+    #[test]
+    fn a_file_of_version_1_opens_with_everything_in_it() {
+        let text = include_str!("../../src/storage/sample-board-v1.json");
+        let Content::Good(board) = read(text.as_bytes()) else {
+            panic!("the old sample is not a good board");
+        };
+        let mut old: serde_json::Value = serde_json::from_str(text).unwrap();
+        old["version"] = 2.into();
+        for path in ["/arrows/0", "/deleted/0/arrows/0"] {
+            let arrow = old.pointer_mut(path).unwrap();
+            arrow["fromSide"] = serde_json::Value::Null;
+            arrow["toSide"] = serde_json::Value::Null;
+        }
+        assert_eq!(
+            as_floats(serde_json::to_value(board).unwrap()),
+            as_floats(old)
+        );
+    }
+
+    #[test]
+    fn an_unknown_side_of_an_arrow_is_left_to_the_app() {
+        let text = include_str!("../../src/storage/sample-board.json");
+        for value in ["\"middle\"", "\"\"", "7", "null", "{\"x\":[1]}", "[]"] {
+            let changed = text.replace("\"right\"", value);
+            assert_ne!(changed, text);
+            let Content::Good(board) = read(changed.as_bytes()) else {
+                panic!("{value} makes the file damaged");
+            };
+            assert_eq!(board.arrows[0].from_side, None, "{value}");
+            assert_eq!(board.arrows[0].to_side, Some(Side::Top));
+        }
+    }
+
     fn as_floats(value: serde_json::Value) -> serde_json::Value {
         use serde_json::Value;
         match value {
@@ -195,7 +256,7 @@ pub mod tests {
 
     #[test]
     fn a_higher_version_is_newer_whatever_else_is_in_the_file() {
-        let text = r#"{"version":2,"cards":{"shape":"unknown"}}"#;
+        let text = r#"{"version":3,"cards":{"shape":"unknown"}}"#;
         assert_eq!(read(text.as_bytes()), Content::Newer);
     }
 }

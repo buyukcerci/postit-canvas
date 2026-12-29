@@ -7,7 +7,7 @@ import type { BoardFile } from "./boardFile";
 import { openBoard } from "./session";
 
 const file: BoardFile = {
-  version: 1,
+  version: 2,
   groups: [],
   arrows: [],
   deleted: [],

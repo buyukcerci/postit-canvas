@@ -7,6 +7,7 @@ import {
   dropExpired,
   editNote,
   findArrow,
+  moveEnds,
   moveNotes,
   putNote,
   restoreNote,
@@ -29,7 +30,7 @@ import {
   takenRects,
   visibleEnd,
 } from "../board/groups";
-import { emptyBoard, type Board, type Group, type Point } from "../board/types";
+import { emptyBoard, type Board, type Group, type Point, type Side } from "../board/types";
 import type { SaveStatus } from "../storage/autosave";
 import type { Loaded, Notice, Settings } from "../storage/backend";
 
@@ -303,8 +304,15 @@ export function deleteSelection(): void {
   set({ toast: { text, canUndo: true } });
 }
 
-/** Draws an arrow between two notes and selects it, or selects the one that is there. */
-export function connectNotes(from: string, to: string): void {
+/**
+ * Draws an arrow between two notes and selects it. If there is one already, it
+ * is selected instead, and moves to the given dots.
+ */
+export function connectNotes(
+  from: string,
+  to: string,
+  sides: { from: Side | null; to: Side | null } = { from: null, to: null },
+): void {
   if (from === to) return;
   const group = get().board.groups[to];
   if (group) {
@@ -316,12 +324,20 @@ export function connectNotes(from: string, to: string): void {
   }
   const existing = findArrow(get().board, from, to);
   if (existing) {
+    const moved =
+      (sides.from ?? sides.to) !== null &&
+      commit({ action: "move arrow" }, (board) =>
+        moveEnds(board, existing.id, { [from]: sides.from, [to]: sides.to }),
+      );
     select([existing.id]);
+    if (moved) return;
     set({ toast: { text: "These notes are already connected", canUndo: false } });
     return;
   }
   const id = crypto.randomUUID();
-  if (commit({ action: "connect" }, (board) => connect(board, id, from, to))) select([id]);
+  if (commit({ action: "connect" }, (board) => connect(board, id, from, to, sides.from, sides.to))) {
+    select([id]);
+  }
 }
 
 export function toggleDirected(id: string): void {
