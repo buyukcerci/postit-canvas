@@ -1,5 +1,7 @@
 // Clicks through the app in its real window, for what the tests in jsdom cannot see.
 import assert from "node:assert/strict";
+import { mkdirSync, readdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { findExe, makeDataDir, removeDataDir, startApp } from "./real-app.mjs";
 
 const exe = findExe("debug");
@@ -49,14 +51,74 @@ check("notes can be made, dragged, looked around and deleted", async ({ open }) 
   assert.equal(await page.locator(".note").count(), 1);
 });
 
+check("an edit survives closing the window right after the last key", async ({ open }) => {
+  const first = await open();
+  await first.page.keyboard.press("n");
+  await first.page.keyboard.type("Typed just now");
+  await first.close();
+
+  const second = await open();
+  await note(second.page, "Typed just now").waitFor();
+});
+
+check("saved notes survive a crash", async ({ open, dataDir }) => {
+  const first = await open();
+  await addNoteAt(first.page, 300, 300, "Before the crash");
+  await first.page.getByText("Saved", { exact: true }).waitFor();
+  await first.kill();
+  JSON.parse(readFileSync(join(dataDir, "board.json"), "utf8"));
+
+  const second = await open();
+  await note(second.page, "Before the crash").waitFor();
+  assert.equal(await second.page.getByRole("alert").count(), 0);
+});
+
+check("a damaged file is reported, kept and replaced by the good copy", async ({ open, dataDir }) => {
+  const first = await open();
+  await addNoteAt(first.page, 300, 300, "Old copy");
+  await first.page.getByText("Saved", { exact: true }).waitFor();
+  await addNoteAt(first.page, 700, 300, "Newer");
+  await first.close();
+  writeFileSync(join(dataDir, "board.json"), "{ broken");
+
+  const second = await open();
+  await note(second.page, "Old copy").waitFor();
+  assert.match(await second.page.getByRole("alert").innerText(), /damaged/);
+  const damaged = readdirSync(dataDir).find((name) => name.startsWith("board-damaged"));
+  assert.equal(readFileSync(join(dataDir, damaged), "utf8"), "{ broken");
+});
+
+check("a failed save is shown and stops the window from closing", async ({ open, dataDir }) => {
+  const { page, askToClose } = await open();
+  // A folder where the temporary file goes makes every save fail.
+  mkdirSync(join(dataDir, "board.json.unfinished"));
+  await addNoteAt(page, 300, 300, "Not on the disk yet");
+  await page.getByText("Your latest changes are not saved.").waitFor();
+  askToClose();
+  await page.getByRole("dialog", { name: "Changes are not saved" }).waitFor();
+
+  rmdirSync(join(dataDir, "board.json.unfinished"));
+  await page.getByRole("button", { name: "Keep open" }).click();
+  await page.getByText("Saved", { exact: true }).waitFor({ timeout: 10_000 });
+});
+
+check("a file from a newer version is left alone", async ({ open, dataDir }) => {
+  const newer = JSON.stringify({ version: 99, notes: "different" });
+  writeFileSync(join(dataDir, "board.json"), newer);
+  const { page, close } = await open({ waitFor: ".cannot-open" });
+  assert.match(await page.getByRole("alert").innerText(), /newer version/);
+  await close();
+  assert.equal(readFileSync(join(dataDir, "board.json"), "utf8"), newer);
+});
+
 let failed = 0;
 for (const { name, run } of checks) {
   const dataDir = makeDataDir();
   const apps = [];
-  const open = async (options = {}) => {
-    const app = await startApp({ exe, dataDir, ...options });
+  const open = async ({ waitFor = ".react-flow__pane" } = {}) => {
+    const app = await startApp({ exe, dataDir });
     apps.push(app);
-    await app.page.waitForSelector(".react-flow__pane");
+    await app.page.waitForSelector(waitFor);
     return app;
   };
   try {

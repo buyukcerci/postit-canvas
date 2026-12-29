@@ -9,6 +9,8 @@ import {
 } from "../board/board";
 import { findFreeSpot, NOTE_HEIGHT, NOTE_WIDTH, noteRect } from "../board/geometry";
 import { emptyBoard, type Board, type Point } from "../board/types";
+import type { SaveStatus } from "../storage/autosave";
+import type { Loaded, Notice } from "../storage/backend";
 
 export type EditField = "title" | "body" | "tags";
 
@@ -17,12 +19,22 @@ export interface AppState {
   /** Ids of everything that is selected on the canvas. */
   selection: ReadonlySet<string>;
   editing: { id: string; field: EditField } | null;
+  /** The canvas is usable only in "ready". */
+  phase: { status: "loading" } | { status: "ready" } | Exclude<Loaded, { status: "ready" }>;
+  notice: Notice | null;
+  saveStatus: SaveStatus;
+  /** The window should close, but the last changes could not be saved. */
+  askBeforeClosing: boolean;
 }
 
 export const initialState: AppState = {
   board: emptyBoard,
   selection: new Set(),
   editing: null,
+  phase: { status: "loading" },
+  notice: null,
+  saveStatus: { kind: "saved", backupProblem: null },
+  askBeforeClosing: false,
 };
 
 export const useApp = create<AppState>()(() => initialState);

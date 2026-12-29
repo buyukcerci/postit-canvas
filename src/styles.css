@@ -344,3 +344,80 @@ dialog::backdrop {
   margin: 0;
   color: var(--ink-soft);
 }
+
+/* Saving */
+
+.save-state {
+  margin-right: 6px;
+  color: var(--ink-soft);
+}
+
+.save-state.is-failed {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.message {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: #fbe9b8;
+  border-bottom: 1px solid var(--line);
+  user-select: text;
+}
+
+.message.is-urgent {
+  background: #f7d9d3;
+}
+
+.message p {
+  flex: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.question {
+  width: 440px;
+  max-width: 100%;
+  padding: 20px 24px;
+}
+
+.question h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.detail {
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.cannot-open {
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+}
+
+.cannot-open h1 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.cannot-open p {
+  max-width: 560px;
+  margin: 10px 0 0;
+}
+
+.cannot-open .button {
+  margin-top: 20px;
+}

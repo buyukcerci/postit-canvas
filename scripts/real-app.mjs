@@ -45,16 +45,14 @@ function freePort() {
   });
 }
 
-export async function startApp({ exe, dataDir, env = {} }) {
+export async function startApp({ exe, dataDir }) {
   const port = await freePort();
   const child = spawn(exe, [], {
     stdio: "ignore",
     env: {
       ...process.env,
       POSTIT_CANVAS_DATA_DIR: dataDir,
-      WEBVIEW2_USER_DATA_FOLDER: join(dataDir, "webview"),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
-      ...env,
     },
   });
   const exited = new Promise((done) => child.once("exit", done));
@@ -77,14 +75,19 @@ export async function startApp({ exe, dataDir, env = {} }) {
   page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
   page.on("pageerror", (error) => errors.push(String(error)));
 
+  // The same as a click on the X of the window.
+  const askToClose = () =>
+    execFileSync("taskkill", ["/PID", String(child.pid)], { stdio: "ignore" });
+
   return {
     page,
+    askToClose,
     errors,
     pid: child.pid,
     hasExited: () => child.exitCode !== null || child.signalCode !== null,
-    /** Asks the window to close, the same as a click on its X. */
+    /** Closes the window and waits for the end of the app. */
     async close() {
-      execFileSync("taskkill", ["/PID", String(child.pid)], { stdio: "ignore" });
+      askToClose();
       const ended = await Promise.race([exited.then(() => true), sleep(10_000).then(() => false)]);
       if (!ended) {
         child.kill();

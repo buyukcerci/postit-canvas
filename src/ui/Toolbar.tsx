@@ -1,5 +1,5 @@
 import { useCanvasView } from "../canvas/useCanvasView";
-import { addNote } from "../state/store";
+import { addNote, useApp } from "../state/store";
 import { openHelp } from "./Help";
 
 export function Toolbar() {
@@ -14,6 +14,7 @@ export function Toolbar() {
         + New note
       </button>
       <span className="spacer" />
+      <SaveState />
       <button className="button" title="Show everything (Ctrl+0)" onClick={view.showAll}>
         Show all
       </button>
@@ -21,5 +22,15 @@ export function Toolbar() {
         ?
       </button>
     </header>
+  );
+}
+
+function SaveState() {
+  const status = useApp((state) => state.saveStatus);
+  const text = { saved: "Saved", saving: "Saving…", failed: "Not saved" }[status.kind];
+  return (
+    <span className={`save-state is-${status.kind}`} role="status">
+      {text}
+    </span>
   );
 }

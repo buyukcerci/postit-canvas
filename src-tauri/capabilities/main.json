@@ -3,5 +3,11 @@
   "identifier": "main",
   "description": "What the page in the main window may ask the system to do",
   "windows": ["main"],
-  "permissions": []
+  "permissions": [
+    "allow-load-board",
+    "allow-save-board",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-destroy"
+  ]
 }

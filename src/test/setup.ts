@@ -44,7 +44,7 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
 
 beforeEach(() => {
   localStorage.clear();
-  useApp.setState(initialState, true);
+  useApp.setState({ ...initialState, phase: { status: "ready" } }, true);
 });
 
 afterEach(cleanup);

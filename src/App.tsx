@@ -1,11 +1,18 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { Canvas } from "./canvas/Canvas";
+import { useApp } from "./state/store";
+import { CannotOpen } from "./ui/CannotOpen";
+import { CloseQuestion } from "./ui/CloseQuestion";
 import { Help } from "./ui/Help";
+import { Messages } from "./ui/Messages";
 import { SelectionBar } from "./ui/SelectionBar";
 import { Toolbar } from "./ui/Toolbar";
 import { useShortcuts } from "./ui/useShortcuts";
 
 export function App() {
+  const phase = useApp((state) => state.phase);
+  if (phase.status === "loading") return <main className="app" aria-busy />;
+  if (phase.status !== "ready") return <CannotOpen problem={phase} />;
   return (
     <ReactFlowProvider>
       <Desk />
@@ -18,11 +25,13 @@ function Desk() {
   return (
     <main className="app">
       <Toolbar />
+      <Messages />
       <div className="workspace">
         <Canvas />
         <SelectionBar />
       </div>
       <Help />
+      <CloseQuestion />
     </main>
   );
 }
