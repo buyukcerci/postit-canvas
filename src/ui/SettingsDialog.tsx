@@ -1,10 +1,12 @@
 import type { Look } from "../look";
 import { useApp } from "../state/store";
 import { changeSettings } from "../storage/session";
+import { exportNotes } from "../storage/transfer";
 
 const ID = "settings";
 
 export function openSettings(): void {
+  useApp.setState({ transferResult: null });
   document.querySelector<HTMLDialogElement>(`#${ID}`)?.showModal();
 }
 
@@ -51,10 +53,38 @@ export function SettingsDialog() {
             ? "Otherwise the close button ends the app."
             : "There is no tray icon on this computer, so the close button ends the app."}
         </p>
+        <ExportAndImport />
         <form method="dialog" className="answers">
           <button className="button">Close</button>
         </form>
       </div>
     </dialog>
+  );
+}
+
+function ExportAndImport() {
+  const busy = useApp((state) => state.isTransferring);
+  const result = useApp((state) => state.transferResult);
+  return (
+    <section className="transfer" aria-label="Your notes">
+      <h3>Your notes</h3>
+      <div className="answers">
+        <button className="button" disabled={busy} onClick={() => void exportNotes()}>
+          Export
+        </button>
+      </div>
+      <p className="transfer-hint">
+        Export saves everything on the canvas in one zip file, as a safe copy or for another computer.
+      </p>
+      {/* Always there, because screen readers announce only changes inside a known region. */}
+      <div role="status" aria-label="Export and import">
+        {result && (
+          <p className={result.failed ? "transfer-result is-failed" : "transfer-result"}>
+            <strong>{result.text}</strong>
+            {result.detail && <span className="detail">{result.detail}</span>}
+          </p>
+        )}
+      </div>
+    </section>
   );
 }

@@ -7,6 +7,7 @@ fn main() {
         "save_settings",
         "hide_to_tray",
         "show_page",
+        "export_board",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("the Tauri build step failed");

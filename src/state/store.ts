@@ -48,6 +48,14 @@ export interface Toast {
   canUndo: boolean;
 }
 
+/** What came of an export or import. The settings window shows it below the buttons. */
+export interface TransferResult {
+  text: string;
+  /** A path or the message of the system. */
+  detail: string | null;
+  failed: boolean;
+}
+
 /** "close" is the close button of the window, "quit" ends the app in any case. */
 export type Leaving = "close" | "quit";
 
@@ -72,6 +80,9 @@ export interface AppState {
   askBeforeClosing: Leaving | null;
   /** The window goes to the tray for the first time. */
   explainTray: boolean;
+  /** A file is being exported or imported, or the user is choosing one. */
+  isTransferring: boolean;
+  transferResult: TransferResult | null;
 }
 
 export const initialState: AppState = {
@@ -88,6 +99,8 @@ export const initialState: AppState = {
   saveStatus: { kind: "saved", backupProblem: null },
   askBeforeClosing: null,
   explainTray: false,
+  isTransferring: false,
+  transferResult: null,
 };
 
 export const useApp = create<AppState>()(() => initialState);

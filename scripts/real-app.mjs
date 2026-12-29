@@ -133,12 +133,12 @@ export async function startApp({ exe, dataDir, hidden = false }) {
     execFileSync("taskkill", ["/PID", String(pid)], { stdio: "ignore" });
 
   /** See window-messages.ps1. */
-  const windowMessage = (action) =>
-    execFileSync(
-      "powershell",
-      [...scriptArgs, messagesScript, String(pid), action, ...(hidden ? [DESKTOP] : [])],
-      { encoding: "utf8", windowsHide: true },
-    ).trim();
+  const windowMessage = (action, path) => {
+    const args = [...scriptArgs, messagesScript, String(pid), action];
+    if (hidden) args.push("-Desktop", DESKTOP);
+    if (path) args.push("-Path", path);
+    return execFileSync("powershell", args, { encoding: "utf8", windowsHide: true }).trim();
+  };
 
   const waitForEnd = async () => {
     const ended = await Promise.race([exited.then(() => true), sleep(10_000).then(() => false)]);

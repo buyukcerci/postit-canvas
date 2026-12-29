@@ -13,10 +13,13 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Without the feature a long fraction can change in its last digit when it is read.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 tempfile = "3"

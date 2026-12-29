@@ -279,7 +279,9 @@ fn read_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
 
 /// Writes a file so that it is either complete or not there at all.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let unfinished = path.with_extension("json.unfinished");
+    let mut unfinished = path.as_os_str().to_owned();
+    unfinished.push(".unfinished");
+    let unfinished = PathBuf::from(unfinished);
     let result = File::create(&unfinished)
         .and_then(|mut file| {
             file.write_all(bytes)?;

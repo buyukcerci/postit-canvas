@@ -1,8 +1,8 @@
 # Does to the windows of one process what Windows does: clicks on the tray icon
-# and its menu, and the end of the session. A real mouse would need the tray to
-# be in view and would get in the way of the user.
+# and its menu, answers in a file window, and the end of the session. A real mouse
+# would need the tray to be in view and would get in the way of the user.
 # With -Desktop the process is on that desktop, see hidden-desktop.ps1.
-param([int]$ProcessId, [string]$Action, [string]$Desktop)
+param([int]$ProcessId, [string]$Action, [string]$Desktop, [string]$Path)
 $ErrorActionPreference = "Stop"
 
 Add-Type @"
@@ -19,6 +19,12 @@ public static class Windows {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Visit visit, IntPtr extra);
+    [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr size, StringBuilder text);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr undo, string text);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr start, IntPtr end);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr OpenDesktop(string name, int flags, bool inherit, uint access);
     [DllImport("user32.dll")] static extern bool SetThreadDesktop(IntPtr desktop);
@@ -45,6 +51,33 @@ public static class Windows {
         }, IntPtr.Zero);
         return found;
     }
+
+    // The field for the name in a file window: 1001 for saving, 1148 for opening.
+    public static IntPtr FindNameField(IntPtr dialog) {
+        IntPtr found = IntPtr.Zero;
+        EnumChildWindows(dialog, (window, extra) => {
+            var name = new StringBuilder(256);
+            GetClassName(window, name, 256);
+            var id = GetDlgCtrlID(window);
+            if (name.ToString() != "Edit" || (id != 1001 && id != 1148)) return true;
+            found = window;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static string GetText(IntPtr field) {
+        var text = new StringBuilder(1024);
+        SendMessage(field, 0x000D, new IntPtr(1024), text);
+        return text.ToString();
+    }
+
+    // Selects everything and replaces it, like a paste. The file window does not take
+    // notice of WM_SETTEXT and would use the old name.
+    public static void Paste(IntPtr field, string text) {
+        SendMessage(field, 0x00B1, IntPtr.Zero, new IntPtr(-1));
+        SendMessage(field, 0x00C2, new IntPtr(1), text);
+    }
 }
 "@
 
@@ -62,6 +95,20 @@ function Send-Message($window, $message, $wParam, $lParam) {
     }
 }
 
+# The file window and its field for the name, as soon as they are there.
+function Wait-FileWindow {
+    for ($attempt = 0; $attempt -lt 100; $attempt++) {
+        # A plain $null would look for a window without a title.
+        $dialog = [Windows]::Find($ProcessId, "#32770", [NullString]::Value)
+        if ($dialog -ne 0 -and [Windows]::IsWindowVisible($dialog)) {
+            $field = [Windows]::FindNameField($dialog)
+            if ($field -ne 0) { return @{ Dialog = $dialog; Field = $field } }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "no file window has opened"
+}
+
 switch ($Action) {
     "is-visible" { [Windows]::IsWindowVisible($main) }
     # The message of the tray-icon crate for its icon, with WM_LBUTTONUP.
@@ -75,5 +122,13 @@ switch ($Action) {
         if ($listener -eq 0) { throw "the app has no window that listens" }
         Send-Message $listener 0x0016 1 0
     }
+    "file-name" { [Windows]::GetText((Wait-FileWindow).Field) }
+    # WM_COMMAND with IDOK or IDCANCEL, like a click on the button.
+    "choose-file" {
+        $window = Wait-FileWindow
+        [Windows]::Paste($window.Field, $Path)
+        Send-Message $window.Dialog 0x0111 1 0
+    }
+    "cancel-file" { Send-Message (Wait-FileWindow).Dialog 0x0111 2 0 }
     default { throw "unknown action $Action" }
 }

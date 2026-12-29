@@ -13,6 +13,9 @@ export function fakeBackend(loaded: Loaded = { status: "ready", board: null, not
     file: null as BoardFile | null,
     saves: 0,
     problem: null as string | null,
+    /** The exported file, and where the user wants it. Null when the user cancels. */
+    exported: null as BoardFile | null,
+    exportPath: "C:\\backup\\notes.zip" as string | null,
     /** The app has ended. */
     closed: false,
     hidden: false,
@@ -48,6 +51,11 @@ export function fakeBackend(loaded: Loaded = { status: "ready", board: null, not
     },
     async endApp() {
       fake.closed = true;
+    },
+    async exportBoard(board: BoardFile) {
+      if (fake.problem) throw fake.problem;
+      if (fake.exportPath) fake.exported = structuredClone(board);
+      return fake.exportPath;
     },
     /** What the X of the window does. */
     async clickClose() {

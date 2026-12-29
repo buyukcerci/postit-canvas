@@ -32,6 +32,10 @@ Everything is in one file, `board.json`, in the app's data folder. On Windows th
 
 Set `POSTIT_CANVAS_DATA_DIR` to use another folder, for example to try something out without touching your notes.
 
+## Export
+
+"Export" in the settings saves everything in one zip file at a place of your choice, as a safe copy or for another computer. The zip file holds `board.json` with the notes, groups, arrows, tags and "Recently deleted". The settings are not in it.
+
 ## Closing the window
 
 The close button hides the window and the app stays in the system tray. Click the icon to bring the window back; its menu has "Open" and "Quit". In the settings the close button can be made to end the app instead. Starting the app a second time shows the window that is already there.

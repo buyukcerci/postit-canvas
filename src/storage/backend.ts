@@ -41,6 +41,11 @@ export interface Backend {
   /** Brings the window back. After a request to quit it also says that the user decides now. */
   show(): Promise<void>;
   endApp(): Promise<void>;
+  /**
+   * Asks for a place and writes the board there, in a zip file. Gives the path, or null
+   * when the user has cancelled. Rejects with a message when it could not be written.
+   */
+  exportBoard(board: BoardFile): Promise<string | null>;
 }
 
 export const tauriBackend: Backend = {
@@ -58,4 +63,6 @@ export const tauriBackend: Backend = {
   show: () => invoke("show_page"),
   // The app ends with its only window.
   endApp: () => getCurrentWindow().destroy(),
+  exportBoard: (board) =>
+    invoke("export_board", { board, utcOffsetMinutes: -new Date().getTimezoneOffset() }),
 };

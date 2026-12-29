@@ -889,3 +889,35 @@ dialog::backdrop {
   margin: 4px 0 0 26px;
   color: var(--ink-soft);
 }
+
+.transfer {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.transfer h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.transfer .answers {
+  margin-top: 10px;
+}
+
+.transfer-hint {
+  margin: 8px 0 0;
+  color: var(--ink-soft);
+}
+
+.transfer-result {
+  margin: 12px 0 0;
+}
+
+.transfer-result .detail {
+  display: block;
+}
+
+.transfer-result.is-failed strong {
+  color: var(--danger);
+}

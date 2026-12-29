@@ -1,10 +1,24 @@
 // Clicks through the app in its real window, for what the tests in jsdom cannot see.
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmdirSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findExe, makeDataDir, removeDataDir, startAgain, startApp } from "./real-app.mjs";
 
-const exe = findExe("debug");
+// Windows remembers the last folder of a file window by the name of the program.
+// Under another name the check changes nothing for an installed app.
+const exeDir = mkdtempSync(join(tmpdir(), "postit-canvas-check-"));
+const exe = join(exeDir, "postit-canvas-check.exe");
+copyFileSync(findExe("debug"), exe);
 const hidden = !process.argv.includes("--visible");
 const checks = [];
 const check = (name, run) => checks.push({ name, run });
@@ -482,6 +496,34 @@ check("the look can follow the system again", async ({ open }) => {
   assert.equal(await dark(), system);
 });
 
+const openSettings = (page) => page.getByRole("button", { name: "Settings" }).click();
+
+check("notes can be exported to a zip file", async (t) => {
+  const app = await t.open();
+  const { page } = app;
+  await addNoteAt(page, 450, 300, "Exported");
+  await openSettings(page);
+  const exportButton = page.getByRole("button", { name: "Export", exact: true });
+  const result = page.getByRole("status", { name: "Export and import" });
+
+  await exportButton.click();
+  const now = new Date();
+  const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()];
+  const today = date.map((part) => String(part).padStart(2, "0")).join("-");
+  assert.match(app.windowMessage("file-name"), new RegExp(`^Postit Canvas ${today}(\\.zip)?$`));
+  assert.equal(await exportButton.isDisabled(), true);
+  app.windowMessage("cancel-file");
+  await page.waitForFunction(() => !document.querySelector(".transfer button:disabled"));
+  assert.equal(await result.innerText(), "");
+
+  const path = join(t.dataDir, "copy.zip");
+  await exportButton.click();
+  app.windowMessage("choose-file", path);
+  await result.getByText(path).waitFor();
+  assert.ok(existsSync(path));
+  assert.equal(existsSync(`${path}.unfinished`), false);
+});
+
 check("saved notes survive a crash", async ({ open, dataDir }) => {
   const first = await open();
   await addNoteAt(first.page, 450, 300, "Before the crash");
@@ -567,5 +609,6 @@ for (const { name, run } of checks) {
     await removeDataDir(dataDir);
   }
 }
+await removeDataDir(exeDir);
 console.log(failed ? `${failed} of ${checks.length} failed` : `all ${checks.length} passed`);
 process.exit(failed ? 1 : 0);

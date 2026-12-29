@@ -8,7 +8,7 @@ import { fromFile, toFile } from "./boardFile";
 /** Closing waits this long for a save before the user is asked what to do. */
 const CLOSE_PATIENCE_MS = 5000;
 
-let backend: Backend = tauriBackend;
+export let backend: Backend = tauriBackend;
 let autosave: Autosave | null = null;
 let expiry: ReturnType<typeof setInterval> | undefined;
 let stopWatching = () => {};

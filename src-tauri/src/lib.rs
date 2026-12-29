@@ -2,6 +2,7 @@ mod board;
 mod look;
 mod settings;
 mod storage;
+mod transfer;
 mod tray;
 
 use std::fs;
@@ -14,8 +15,10 @@ use look::Look;
 use serde::Serialize;
 use settings::{Settings, SettingsFile};
 use storage::{Loaded, Saved, Storage};
+use tauri::async_runtime::channel;
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, RunEvent, State, Url, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_dialog::{DialogExt, FilePath};
 use tray::{HasTray, QuitRequests};
 
 /// Puts all data of the app in another folder, for tests and trial runs.
@@ -78,6 +81,35 @@ fn show_page(app: AppHandle, quit: State<QuitRequests>) {
     show_window(&app);
 }
 
+/// Asks for a place for the zip file. Without an answer nothing happens and there is no path.
+#[tauri::command]
+async fn export_board(
+    window: WebviewWindow,
+    board: BoardFile,
+    utc_offset_minutes: i32,
+) -> Result<Option<PathBuf>, String> {
+    let now = transfer::local_time(utc_offset_minutes);
+    let (answer, mut answered) = channel(1);
+    window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Export notes")
+        .set_file_name(transfer::suggested_name(now))
+        .add_filter("Zip file", &["zip"])
+        .save_file(move |path| drop(answer.try_send(path)));
+    let Some(path) = chosen_path(answered.recv().await)? else {
+        return Ok(None);
+    };
+    transfer::export(&board, &path, now)?;
+    Ok(Some(path))
+}
+
+fn chosen_path(answer: Option<Option<FilePath>>) -> Result<Option<PathBuf>, String> {
+    let path = answer.flatten().map(FilePath::into_path).transpose();
+    path.map_err(|error| error.to_string())
+}
+
 fn paint_background(window: &WebviewWindow, chosen: Option<Look>) -> tauri::Result<()> {
     let look = chosen.unwrap_or_else(|| window.theme().map_or(Look::Light, Look::from));
     window.set_background_color(Some(look.background()))
@@ -106,13 +138,16 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_window(app);
         }))
+        // Only for the commands above. The page itself may not open file windows.
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             load_board,
             save_board,
             load_settings,
             save_settings,
             hide_to_tray,
-            show_page
+            show_page,
+            export_board
         ])
         .setup(move |app| {
             let data_dir = match &other_dir {
