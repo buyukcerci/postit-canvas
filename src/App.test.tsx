@@ -4,9 +4,11 @@ import { describe, expect, test } from "vitest";
 import { App } from "./App";
 import { emptyBoard } from "./board/types";
 import {
+  addNote,
   connectNotes,
   groupSelection,
   select,
+  stopEditing,
   toggleCollapsed,
   useApp,
   writeNote,
@@ -36,6 +38,37 @@ test("a double-click on the canvas adds a note at that place, ready for writing"
   });
   expect(screen.getByRole("heading", { name: "Shopping" })).toBeTruthy();
   expect(screen.queryByLabelText("Title")).toBeNull();
+});
+
+test.each([false, true])("a new note is open for writing when the view is full (collapsed: %s)", async (collapsed) => {
+  const user = userEvent.setup();
+  render(<App />);
+  // 4 x 3 notes around the middle of the view.
+  for (let index = 0; index < 12; index++) {
+    act(() => void addNote({ x: 165 + (index % 4) * 290, y: 170 + Math.floor(index / 4) * 230 }));
+  }
+  const old = notes().map(({ id }) => id);
+  act(() => {
+    select(old);
+    groupSelection();
+    stopEditing();
+    if (collapsed) toggleCollapsed(Object.keys(useApp.getState().board.groups)[0]!);
+    select([]);
+  });
+
+  await user.keyboard("n");
+  expect(document.activeElement).toBe(screen.getByLabelText("Title"));
+  await user.keyboard("nice{Backspace}");
+  expect(notes()).toHaveLength(13);
+  const added = notes().find(({ id }) => !old.includes(id))!;
+  expect(added.title).toBe("nic");
+  const [, x, y] = /translate\((.+?)px, ?(.+?)px\)/.exec(
+    document.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform,
+  )!;
+  expect(added.x + Number(x)).toBeGreaterThanOrEqual(0);
+  expect(added.x + Number(x) + 240).toBeLessThanOrEqual(1200);
+  expect(added.y + Number(y)).toBeGreaterThanOrEqual(0);
+  expect(added.y + Number(y) + 200).toBeLessThanOrEqual(800);
 });
 
 test("a tag that was typed but not confirmed is kept when the editor closes", async () => {

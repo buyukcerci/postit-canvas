@@ -9,7 +9,8 @@ import {
   type OnEdgesChange,
   type OnNodesChange,
 } from "@xyflow/react";
-import { useCallback, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { noteRect } from "../board/geometry";
 import type { Board, Point } from "../board/types";
 import { groupFrames, notesOf } from "../board/groups";
 import {
@@ -27,6 +28,7 @@ import { createEdgeBuilder, type CanvasEdge } from "./edges";
 import { GroupNode } from "./GroupNode";
 import { NoteNode } from "./NoteNode";
 import { createNodeBuilder, type CanvasNode, type DragPositions } from "./nodes";
+import { useCanvasView } from "./useCanvasView";
 import { loadViewport, MAX_ZOOM, MIN_ZOOM, saveViewport } from "./viewport";
 
 const nodeTypes = { note: NoteNode, noteGroup: GroupNode };
@@ -79,6 +81,7 @@ export function Canvas() {
   const [connecting, setConnecting] = useState(false);
   const [defaultViewport] = useState(loadViewport);
   const { screenToFlowPosition } = useReactFlow();
+  const view = useCanvasView();
 
   const nodes = useMemo(
     () => buildNodes({ board, selection, editing, dragged }),
@@ -86,6 +89,17 @@ export function Canvas() {
   );
 
   const edges = useMemo(() => buildEdges({ board, selection }), [buildEdges, board, selection]);
+
+  // Only what is in view is drawn, so a field outside of it could not take the keyboard.
+  useEffect(() => {
+    if (!editing) return;
+    const { board } = useApp.getState();
+    const note = board.notes[editing.id];
+    const frame = groupFrames(board).get(editing.id);
+    // Of a group this is the corner with its name.
+    const corner = note ?? frame;
+    if (corner) view.bringIntoView(noteRect(corner));
+  }, [editing, view]);
 
   const onNodesChange: OnNodesChange<CanvasNode> = useCallback((changes) => {
     changeSelection(changes.getByType("select"));
@@ -160,6 +174,8 @@ export function Canvas() {
         }}
         onMoveEnd={(_event, viewport) => saveViewport(viewport)}
         defaultViewport={defaultViewport}
+        // Dragging many notes and writing stay smooth with a thousand notes. See "npm run measure".
+        onlyRenderVisibleElements
         minZoom={MIN_ZOOM}
         maxZoom={MAX_ZOOM}
         elevateNodesOnSelect={false}

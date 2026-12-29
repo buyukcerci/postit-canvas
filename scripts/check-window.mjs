@@ -75,6 +75,49 @@ check("notes can be made, dragged, looked around and deleted", async ({ open }) 
   await expectCount(page, ".note", 1);
 });
 
+check("a new note can be written even when the view is full", async ({ open, dataDir }) => {
+  for (const collapsed of [false, true]) {
+    // A group of 4 x 3 notes around the middle of the view.
+    const notes = Array.from({ length: 12 }, (_, index) => ({
+      id: `note-${index}`,
+      x: -80 + (index % 4) * 290,
+      y: 46 + Math.floor(index / 4) * 230,
+      title: `Old ${index}`,
+      body: "",
+      tags: [],
+      groupId: "group",
+      createdAt: 1,
+      updatedAt: 1,
+    }));
+    const groups = [{ id: "group", name: "Full", collapsed }];
+    const board = { version: 1, notes, groups, arrows: [], deleted: [] };
+    writeFileSync(join(dataDir, "board.json"), JSON.stringify(board));
+    const { page, close } = await open();
+    await page.evaluate(() => localStorage.removeItem("viewport"));
+    await page.reload();
+    await page.locator(".group").waitFor();
+
+    await page.keyboard.press("n");
+    await page.keyboard.type("nice");
+    assert.equal(await page.getByLabel("Title", { exact: true }).inputValue(), "nice");
+    const box = await page.locator(".note.is-editing").boundingBox();
+    const canvas = await page.locator(".canvas").boundingBox();
+    assert.ok(box.x >= canvas.x && box.x + box.width <= canvas.x + canvas.width);
+    assert.ok(box.y >= canvas.y && box.y + box.height <= canvas.y + canvas.height);
+    await close();
+  }
+});
+
+check("Enter opens the selected note even when it was moved out of the view", async ({ open }) => {
+  const { page } = await open();
+  await addNoteAt(page, 450, 300, "Away");
+  for (let i = 0; i < 2; i++) await drag(page, { x: 1100, y: 650 }, { x: 400, y: 650 });
+  await expectCount(page, ".note", 0);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(" and back");
+  assert.equal(await page.getByLabel("Title", { exact: true }).inputValue(), "Away and back");
+});
+
 check("undo, redo and Recently deleted work", async ({ open }) => {
   const first = await open();
   await addNoteAt(first.page, 600, 300, "Come back");

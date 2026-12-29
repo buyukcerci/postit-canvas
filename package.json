@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
     "check:window": "tauri build --debug --no-bundle && node scripts/check-window.mjs",
+    "measure": "tauri build --no-bundle && node scripts/measure-speed.mjs",
     "test": "npm run test:types && npm run test:ui && npm run test:rust",
     "test:types": "tsc --noEmit",
     "test:ui": "vitest run",

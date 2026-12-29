@@ -4,6 +4,15 @@ import { centerOf, NOTE_HEIGHT, NOTE_WIDTH } from "../board/geometry";
 import type { Point, Rect } from "../board/types";
 import { MIN_ZOOM } from "./viewport";
 
+const MARGIN = 20;
+
+/** How far a stretch has to move to lie between 0 and `space`. Its start wins when it is too long. */
+function shiftInto(start: number, length: number, space: number): number {
+  if (start >= 0 && start + length <= space) return 0;
+  const latest = space - MARGIN - length;
+  return Math.max(MARGIN, Math.min(start, latest)) - start;
+}
+
 /** What the bars and shortcuts around the canvas need to know about the view. */
 export function useCanvasView() {
   const flow = useReactFlow();
@@ -22,6 +31,17 @@ export function useCanvasView() {
           zoom: Math.max(flow.getZoom(), 0.8),
           duration: 300,
         });
+      },
+      /** Moves the canvas just as far as needed to see the whole box, and at once. */
+      bringIntoView(box: Rect): void {
+        const canvas = document.querySelector(".canvas")!.getBoundingClientRect();
+        const { x, y, zoom } = flow.getViewport();
+        const next = {
+          x: x + shiftInto(x + box.x * zoom, box.width * zoom, canvas.width),
+          y: y + shiftInto(y + box.y * zoom, box.height * zoom, canvas.height),
+          zoom,
+        };
+        if (next.x !== x || next.y !== y) void flow.setViewport(next);
       },
       /** Moves and zooms the canvas until the whole box fits. */
       showBox(box: Rect): void {
