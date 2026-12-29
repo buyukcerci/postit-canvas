@@ -1,7 +1,28 @@
+import { ReactFlowProvider } from "@xyflow/react";
+import { Canvas } from "./canvas/Canvas";
+import { Help } from "./ui/Help";
+import { SelectionBar } from "./ui/SelectionBar";
+import { Toolbar } from "./ui/Toolbar";
+import { useShortcuts } from "./ui/useShortcuts";
+
 export function App() {
   return (
+    <ReactFlowProvider>
+      <Desk />
+    </ReactFlowProvider>
+  );
+}
+
+function Desk() {
+  useShortcuts();
+  return (
     <main className="app">
-      <h1>Postit Canvas</h1>
+      <Toolbar />
+      <div className="workspace">
+        <Canvas />
+        <SelectionBar />
+      </div>
+      <Help />
     </main>
   );
 }

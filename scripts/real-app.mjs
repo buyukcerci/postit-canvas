@@ -1,0 +1,100 @@
+// Starts the built app and connects to its page, for checks in the real window.
+// The debugging port exists only for the started process: it is passed through
+// the environment and is not part of the app or its configuration. Windows only,
+// because WebView2 is the only one of the system web views that offers this.
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { chromium } from "playwright-core";
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+export function findExe(profile) {
+  const target = process.env.CARGO_TARGET_DIR ?? resolve("src-tauri/target");
+  const exe = join(target, profile, "postit-canvas.exe");
+  if (!existsSync(exe)) throw new Error(`${exe} is missing, build the app first (see README)`);
+  return exe;
+}
+
+export function makeDataDir() {
+  return mkdtempSync(join(tmpdir(), "postit-canvas-check-"));
+}
+
+export async function removeDataDir(dir) {
+  // WebView2 releases its files a moment after the app has ended.
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch {
+      await sleep(250);
+    }
+  }
+}
+
+function freePort() {
+  return new Promise((done, fail) => {
+    const server = createServer();
+    server.on("error", fail);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => done(port));
+    });
+  });
+}
+
+export async function startApp({ exe, dataDir, env = {} }) {
+  const port = await freePort();
+  const child = spawn(exe, [], {
+    stdio: "ignore",
+    env: {
+      ...process.env,
+      POSTIT_CANVAS_DATA_DIR: dataDir,
+      WEBVIEW2_USER_DATA_FOLDER: join(dataDir, "webview"),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+      ...env,
+    },
+  });
+  const exited = new Promise((done) => child.once("exit", done));
+
+  let browser;
+  for (let attempt = 0; !browser; attempt++) {
+    try {
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    } catch (error) {
+      if (attempt === 60 || child.exitCode !== null) {
+        child.kill();
+        throw error;
+      }
+      await sleep(250);
+    }
+  }
+  const context = browser.contexts()[0];
+  const page = context.pages()[0] ?? (await context.waitForEvent("page"));
+  const errors = [];
+  page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+  page.on("pageerror", (error) => errors.push(String(error)));
+
+  return {
+    page,
+    errors,
+    pid: child.pid,
+    hasExited: () => child.exitCode !== null || child.signalCode !== null,
+    /** Asks the window to close, the same as a click on its X. */
+    async close() {
+      execFileSync("taskkill", ["/PID", String(child.pid)], { stdio: "ignore" });
+      const ended = await Promise.race([exited.then(() => true), sleep(10_000).then(() => false)]);
+      if (!ended) {
+        child.kill();
+        throw new Error("the app did not end within 10 seconds after its window was closed");
+      }
+    },
+    /** Ends the process at once, like a crash. */
+    async kill() {
+      child.kill();
+      await exited;
+    },
+  };
+}
