@@ -1,4 +1,4 @@
-import type { Node } from "@xyflow/react";
+import { Position, type Node } from "@xyflow/react";
 import { NOTE_HEIGHT, NOTE_WIDTH } from "../board/geometry";
 import { noteTitle } from "../board/text";
 import type { Note, Point } from "../board/types";
@@ -42,7 +42,32 @@ export function createNodeBuilder(): (input: Input) => CanvasNode[] {
   };
 }
 
+/** The places on the edge of a note where an arrow can be pulled out. */
+export const sides = [
+  { id: "top", position: Position.Top, x: 0.5, y: 0 },
+  { id: "right", position: Position.Right, x: 1, y: 0.5 },
+  { id: "bottom", position: Position.Bottom, x: 0.5, y: 1 },
+  { id: "left", position: Position.Left, x: 0, y: 0.5 },
+];
+
+/** Existing arrows point to the middle; ArrowEdge cuts them off at the edge of the box. */
+export const CENTER = "center";
+
+/** React Flow gets the handles from here, so it does not have to measure any element. */
+function handlesFor({ width, height }: { width: number; height: number }): Node["handles"] {
+  return [{ id: CENTER, position: Position.Top, x: 0.5, y: 0.5 }, ...sides].map((side) => ({
+    id: side.id,
+    type: "source",
+    position: side.position,
+    x: side.x * width,
+    y: side.y * height,
+    width: 0,
+    height: 0,
+  }));
+}
+
 const NOTE_SIZE = { width: NOTE_WIDTH, height: NOTE_HEIGHT };
+const NOTE_HANDLES = handlesFor(NOTE_SIZE);
 
 function noteNode(
   note: Note,
@@ -58,7 +83,7 @@ function noteNode(
     data: { note, editing },
     ...NOTE_SIZE,
     measured: NOTE_SIZE,
-    handles: [],
+    handles: NOTE_HANDLES,
     ariaLabel: `Note: ${noteTitle(note)}`,
   };
 }

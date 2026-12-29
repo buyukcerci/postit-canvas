@@ -2,11 +2,15 @@ import { useEffect } from "react";
 import { useCanvasView } from "../canvas/useCanvasView";
 import {
   addNote,
+  connectNotes,
   deleteSelection,
   redo,
+  reverse,
   select,
+  selectedArrowIds,
   selectedNoteIds,
   startEditing,
+  toggleDirected,
   undo,
   useApp,
 } from "../state/store";
@@ -18,6 +22,9 @@ export const shortcuts: [keys: string, action: string][] = [
   ["Enter", "Write in the selected note"],
   ["Esc", "Finish writing, or select nothing"],
   ["Delete", "Delete what is selected"],
+  ["L", "Connect the two selected notes"],
+  ["D", "Switch the selected arrow between directed and undirected"],
+  ["R", "Reverse the selected arrow"],
   ["Ctrl + Z", "Undo"],
   ["Ctrl + Y", "Redo"],
   ["Arrow keys", "Move the selected notes"],
@@ -30,6 +37,7 @@ export const shortcuts: [keys: string, action: string][] = [
 export const mouseTips: [gesture: string, action: string][] = [
   ["Double-click the canvas", "New note at that place"],
   ["Double-click a note", "Write in it"],
+  ["Drag a dot on the edge of a note", "Connect it with another note"],
   ["Drag the canvas", "Look around"],
   ["Wheel", "Zoom, or scroll the text of the selected note"],
   ["Shift + drag", "Select the notes in a box"],
@@ -75,9 +83,20 @@ export function useShortcuts(): void {
       if (key === "?") return openHelp;
       if (key === "Delete" || key === "Backspace") return deleteSelection;
       if (key === "Escape") return () => select([]);
-      if (key === "Enter" && !(event.target as Element).closest("button, a, summary")) {
-        const [id, ...others] = selectedNoteIds(useApp.getState());
-        if (id && others.length === 0) return () => startEditing(id);
+
+      const notes = selectedNoteIds(useApp.getState());
+      const [first, second] = notes;
+      if (key === "Enter" && first && notes.length === 1) {
+        const onButton = (event.target as Element).closest("button, a, summary");
+        return onButton ? undefined : () => startEditing(first);
+      }
+      if (key === "l" && first && second && notes.length === 2) {
+        return () => connectNotes(first, second);
+      }
+      const [arrow, ...otherArrows] = selectedArrowIds(useApp.getState());
+      if (arrow && otherArrows.length === 0 && notes.length === 0) {
+        if (key === "d") return () => toggleDirected(arrow);
+        if (key === "r") return () => reverse(arrow);
       }
       return;
     };

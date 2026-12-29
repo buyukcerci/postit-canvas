@@ -13,6 +13,7 @@ pub const FORMAT_VERSION: u32 = 1;
 pub struct BoardFile {
     pub version: u32,
     pub notes: Vec<Note>,
+    pub arrows: Vec<Arrow>,
     pub deleted: Vec<DeletedNote>,
 }
 
@@ -30,10 +31,19 @@ pub struct Note {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Arrow {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+    pub directed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeletedNote {
     pub note: Note,
     pub deleted_at: i64,
+    pub arrows: Vec<Arrow>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -69,7 +79,9 @@ fn has_unique_ids(board: &BoardFile) -> bool {
         .notes
         .iter()
         .chain(deleted)
-        .all(|note| seen.insert(&note.id))
+        .map(|note| &note.id)
+        .chain(board.arrows.iter().map(|arrow| &arrow.id))
+        .all(|id| seen.insert(id))
 }
 
 #[cfg(test)]
@@ -90,6 +102,7 @@ pub mod tests {
         BoardFile {
             version: FORMAT_VERSION,
             notes: notes.collect(),
+            arrows: vec![],
             deleted: vec![],
         }
     }
@@ -145,8 +158,8 @@ pub mod tests {
             "[]",
             "{}",
             r#"{"version":1}"#,
-            r#"{"version":0,"notes":[],"deleted":[]}"#,
-            r#"{"version":1,"notes":[{"id":"a"}],"deleted":[]}"#,
+            r#"{"version":0,"notes":[],"arrows":[],"deleted":[]}"#,
+            r#"{"version":1,"notes":[{"id":"a"}],"arrows":[],"deleted":[]}"#,
         ] {
             assert_eq!(read(text.as_bytes()), Content::Damaged, "{text}");
         }
@@ -163,6 +176,7 @@ pub mod tests {
         board.deleted.push(DeletedNote {
             note,
             deleted_at: 3,
+            arrows: vec![],
         });
         assert_eq!(read(&json(&board)), Content::Damaged);
     }

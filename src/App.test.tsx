@@ -1,9 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { App } from "./App";
 import { emptyBoard } from "./board/types";
-import { useApp } from "./state/store";
+import { select, useApp } from "./state/store";
 import { drag } from "./test/drag";
 
 const notes = () => Object.values(useApp.getState().board.notes);
@@ -75,6 +75,33 @@ test("a note can be dragged", () => {
   const moved = notes()[0]!;
   expect(moved.x - x).toBeCloseTo(95, 0);
   expect(moved.y - y).toBeCloseTo(50, 0);
+});
+
+test("two notes are connected, and the arrow can be changed and deleted", async () => {
+  const user = userEvent.setup();
+  const arrows = () => Object.values(useApp.getState().board.arrows);
+  render(<App />);
+  await user.keyboard("n");
+  await user.keyboard("First{Escape}n");
+  await user.keyboard("Second{Escape}");
+  const [first, second] = notes();
+  act(() => select([first!.id, second!.id]));
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(arrows()).toMatchObject([{ from: first!.id, to: second!.id, directed: true }]);
+  expect(document.querySelectorAll(".arrow-head")).toHaveLength(1);
+  screen.getByText("Arrow from First to Second");
+
+  await user.click(screen.getByRole("button", { name: "Reverse" }));
+  screen.getByText("Arrow from Second to First");
+  await user.click(screen.getByRole("button", { name: "Make undirected" }));
+  screen.getByText("Line between Second and First");
+  expect(document.querySelectorAll(".arrow-head")).toHaveLength(0);
+
+  await user.keyboard("{Delete}");
+  expect(arrows()).toEqual([]);
+  expect(notes().map((note) => note.title)).toEqual(["First", "Second"]);
+  await user.keyboard("{Control>}z{/Control}");
+  expect(arrows()).toHaveLength(1);
 });
 
 test("a deleted note can be taken back with Ctrl+Z or from Recently deleted", async () => {

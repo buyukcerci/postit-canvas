@@ -15,6 +15,30 @@ export function overlaps(a: Rect, b: Rect): boolean {
   );
 }
 
+export function centerOf(rect: Rect): Point {
+  return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+}
+
+/** Where a line from the middle of a box towards `target` leaves the box, `gap` outside of it. */
+export function leavePoint(
+  center: Point,
+  size: { width: number; height: number },
+  target: Point,
+  gap: number,
+): Point {
+  const dx = target.x - center.x;
+  const dy = target.y - center.y;
+  const distance = Math.hypot(dx, dy);
+  if (distance === 0) return center;
+  const share = Math.min(
+    dx === 0 ? Infinity : size.width / 2 / Math.abs(dx),
+    dy === 0 ? Infinity : size.height / 2 / Math.abs(dy),
+  );
+  // Never past the middle between the two, also when the boxes overlap.
+  const part = Math.min(share + gap / distance, 0.5);
+  return { x: center.x + dx * part, y: center.y + dy * part };
+}
+
 /** The free place for `size` that is closest to `wanted`, looking in growing rings around it. */
 export function findFreeSpot(
   size: { width: number; height: number },

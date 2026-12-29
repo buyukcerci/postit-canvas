@@ -22,6 +22,7 @@
       "updatedAt": 1798550000000
     }
   ],
+  "arrows": [{ "id": "arrow-1", "from": "note-1", "to": "note-2", "directed": true }],
   "deleted": [
     {
       "note": {
@@ -34,7 +35,8 @@
         "createdAt": 1798550000000,
         "updatedAt": 1798550000000
       },
-      "deletedAt": 1798560000000
+      "deletedAt": 1798560000000,
+      "arrows": [{ "id": "arrow-2", "from": "note-3", "to": "note-1", "directed": false }]
     }
   ]
 }

@@ -68,6 +68,31 @@ check("undo, redo and Recently deleted work", async ({ open }) => {
   await note(page, "Come back").waitFor();
 });
 
+check("notes are connected by dragging, and the arrow follows them", async ({ open }) => {
+  const { page } = await open();
+  await addNoteAt(page, 450, 250, "From");
+  await addNoteAt(page, 900, 500, "To");
+  await note(page, "From").hover();
+  const dot = await page.locator(".react-flow__handle-right").boundingBox();
+  await drag(page, { x: dot.x + 5, y: dot.y + 5 }, { x: 860, y: 460 });
+  await page.getByText("Arrow from From to To").waitFor();
+  assert.equal(await page.locator(".note").count(), 2);
+
+  const line = page.locator(".arrow-line");
+  const before = await line.getAttribute("d");
+  await drag(page, { x: 900, y: 500 }, { x: 900, y: 300 });
+  assert.notEqual(await line.getAttribute("d"), before);
+
+  // A click on the line itself, not on a button.
+  await page.mouse.click(400, 600);
+  const box = await line.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.getByRole("button", { name: "Make undirected" }).click();
+  assert.equal(await page.locator(".arrow-head").count(), 0);
+  await page.keyboard.press("Delete");
+  assert.equal(await line.count(), 0);
+});
+
 check("an edit survives closing the window right after the last key", async ({ open }) => {
   const first = await open();
   await first.page.keyboard.press("n");

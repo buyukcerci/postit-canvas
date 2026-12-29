@@ -528,3 +528,63 @@ dialog::backdrop {
   padding: 1px 9px;
   font-size: 12.5px;
 }
+
+/* Arrows */
+
+.react-flow {
+  --xy-edge-stroke: #857d6c;
+  --xy-edge-stroke-width: 2;
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-connectionline-stroke: var(--accent);
+  --xy-connectionline-stroke-width: 2;
+}
+
+.arrow-head {
+  fill: var(--xy-edge-stroke);
+}
+
+.react-flow__edge.selected .arrow-line,
+.react-flow__edge:focus-visible .arrow-line {
+  stroke-width: 3;
+}
+
+.react-flow__edge.selected .arrow-head,
+.react-flow__edge:focus .arrow-head {
+  fill: var(--accent);
+}
+
+.react-flow__edge:hover:not(.selected) .arrow-line {
+  stroke-width: 3;
+}
+
+.arrow-target {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 18;
+}
+
+.note-place {
+  width: 100%;
+  height: 100%;
+}
+
+.react-flow__handle {
+  width: 13px;
+  height: 13px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* A larger area to catch the mouse than what is drawn. */
+.react-flow__handle::after {
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  content: "";
+}
+
+.canvas.is-connecting .react-flow__node:hover .note {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow);
+}

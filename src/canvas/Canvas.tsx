@@ -1,18 +1,25 @@
 import {
   Background,
+  ConnectionLineType,
+  ConnectionMode,
   Controls,
   ReactFlow,
   useReactFlow,
+  type OnConnectEnd,
+  type OnEdgesChange,
   type OnNodesChange,
 } from "@xyflow/react";
 import { useCallback, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { Point } from "../board/types";
-import { addNote, moveTo, select, startEditing, useApp } from "../state/store";
+import { addNote, connectNotes, moveTo, select, startEditing, useApp } from "../state/store";
+import { ArrowEdge } from "./ArrowEdge";
+import { createEdgeBuilder, type CanvasEdge } from "./edges";
 import { NoteNode } from "./NoteNode";
 import { createNodeBuilder, type CanvasNode, type DragPositions } from "./nodes";
 import { loadViewport, saveViewport } from "./viewport";
 
 const nodeTypes = { note: NoteNode };
+const edgeTypes = { arrow: ArrowEdge };
 const noDrag: DragPositions = new Map();
 const multiSelectKeys = ["Control", "Meta", "Shift"];
 // The project asks for this link only from commercial users; the credit is in the README.
@@ -21,6 +28,16 @@ const proOptions = { hideAttribution: true };
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 2;
 
+function changeSelection(changes: { id: string; selected: boolean }[]): void {
+  if (changes.length === 0) return;
+  const selection = new Set(useApp.getState().selection);
+  for (const { id, selected } of changes) {
+    if (selected) selection.add(id);
+    else selection.delete(id);
+  }
+  select(selection);
+}
+
 export function Canvas() {
   const board = useApp((state) => state.board);
   const selection = useApp((state) => state.selection);
@@ -28,6 +45,8 @@ export function Canvas() {
   const [dragged, setDragged] = useState(noDrag);
   const isDragging = useRef(false);
   const [buildNodes] = useState(createNodeBuilder);
+  const [buildEdges] = useState(createEdgeBuilder);
+  const [connecting, setConnecting] = useState(false);
   const [defaultViewport] = useState(loadViewport);
   const { screenToFlowPosition } = useReactFlow();
 
@@ -36,21 +55,18 @@ export function Canvas() {
     [buildNodes, board, selection, editing, dragged],
   );
 
+  const edges = useMemo(() => buildEdges({ board, selection }), [buildEdges, board, selection]);
+
   const onNodesChange: OnNodesChange<CanvasNode> = useCallback((changes) => {
     const positions = new Map<string, Point>();
     let dragging = false;
-    let selected: Set<string> | null = null;
     for (const change of changes.toArray()) {
       if (change.type === "position" && change.position) {
         positions.set(change.id, change.position);
         dragging ||= change.dragging ?? false;
-      } else if (change.type === "select") {
-        selected ??= new Set(useApp.getState().selection);
-        if (change.selected) selected.add(change.id);
-        else selected.delete(change.id);
       }
     }
-    if (selected) select(selected);
+    changeSelection(changes.getByType("select"));
     if (positions.size === 0) return;
     if (dragging) {
       isDragging.current = true;
@@ -63,17 +79,39 @@ export function Canvas() {
     }
   }, []);
 
+  const onEdgesChange: OnEdgesChange<CanvasEdge> = useCallback((changes) => {
+    changeSelection(changes.getByType("select"));
+  }, []);
+
+  // The end can be anywhere on a note, so the user does not have to aim at one of the dots.
+  const onConnectEnd: OnConnectEnd = useCallback((event, { fromNode }) => {
+    setConnecting(false);
+    const { clientX, clientY } = "changedTouches" in event ? event.changedTouches[0]! : event;
+    const target = document.elementFromPoint(clientX, clientY)?.closest("[data-id].react-flow__node");
+    const id = target?.getAttribute("data-id");
+    if (fromNode && id) connectNotes(fromNode.id, id);
+  }, []);
+
   const onDoubleClick = (event: MouseEvent) => {
     if (!(event.target as Element).classList.contains("react-flow__pane")) return;
     addNote(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
   };
 
   return (
-    <div className="canvas" onDoubleClick={onDoubleClick}>
+    <div className={connecting ? "canvas is-connecting" : "canvas"} onDoubleClick={onDoubleClick}>
       <ReactFlow
         nodes={nodes}
+        edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        connectionMode={ConnectionMode.Loose}
+        connectionLineType={ConnectionLineType.Straight}
+        connectionRadius={0}
+        connectOnClick={false}
+        onConnectStart={() => setConnecting(true)}
+        onConnectEnd={onConnectEnd}
         onNodeDoubleClick={(event, node) => {
           if (useApp.getState().editing?.id === node.id) return;
           const target = event.target as Element;

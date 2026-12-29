@@ -1,12 +1,17 @@
 import { create } from "zustand";
 import {
+  connect,
   createNote,
+  deleteArrows,
   deleteNotes,
   dropExpired,
   editNote,
+  findArrow,
   moveNotes,
   putNote,
   restoreNote,
+  reverseArrow,
+  setDirected,
   type NoteText,
 } from "../board/board";
 import { findFreeSpot, NOTE_HEIGHT, NOTE_WIDTH, noteRect } from "../board/geometry";
@@ -133,7 +138,7 @@ export function hideToast(): void {
 /** Drops things from the selection and the editor that are no longer on the board. */
 function withoutMissing(board: Board): Partial<AppState> {
   const { selection, editing } = get();
-  const kept = [...selection].filter((id) => board.notes[id]);
+  const kept = [...selection].filter((id) => board.notes[id] || board.arrows[id]);
   return {
     selection: kept.length === selection.size ? selection : new Set(kept),
     editing: editing && board.notes[editing.id] ? editing : null,
@@ -183,11 +188,38 @@ export function moveTo(positions: ReadonlyMap<string, Point>, by: "mouse" | "key
 }
 
 export function deleteSelection(): void {
-  const ids = selectedNoteIds(get());
-  if (ids.length === 0) return;
-  commit({ action: "delete" }, (board) => deleteNotes(board, ids, Date.now()));
-  const text = ids.length === 1 ? "Note deleted" : `${ids.length} notes deleted`;
-  set({ toast: { text, canUndo: true } });
+  const notes = selectedNoteIds(get());
+  const arrows = selectedArrowIds(get());
+  const changed = commit({ action: "delete" }, (board) =>
+    deleteNotes(deleteArrows(board, arrows), notes, Date.now()),
+  );
+  if (!changed) return;
+  const [count, one, many] =
+    notes.length > 0 ? [notes.length, "Note", "notes"] : [arrows.length, "Arrow", "arrows"];
+  set({ toast: { text: count === 1 ? `${one} deleted` : `${count} ${many} deleted`, canUndo: true } });
+}
+
+/** Draws an arrow between two notes and selects it, or selects the one that is there. */
+export function connectNotes(from: string, to: string): void {
+  if (from === to) return;
+  const existing = findArrow(get().board, from, to);
+  if (existing) {
+    select([existing.id]);
+    set({ toast: { text: "These notes are already connected", canUndo: false } });
+    return;
+  }
+  const id = crypto.randomUUID();
+  if (commit({ action: "connect" }, (board) => connect(board, id, from, to))) select([id]);
+}
+
+export function toggleDirected(id: string): void {
+  commit({ action: "change arrow" }, (board) =>
+    setDirected(board, id, !board.arrows[id]?.directed),
+  );
+}
+
+export function reverse(id: string): void {
+  commit({ action: "reverse arrow" }, (board) => reverseArrow(board, id));
 }
 
 export function restore(id: string): void {
@@ -195,6 +227,13 @@ export function restore(id: string): void {
   select([id]);
 }
 
-export function selectedNoteIds(state: Pick<AppState, "board" | "selection">): string[] {
-  return [...state.selection].filter((id) => state.board.notes[id]);
+type Selected = Pick<AppState, "board" | "selection">;
+
+/** In the order in which they were selected. */
+export function selectedNoteIds({ board, selection }: Selected): string[] {
+  return [...selection].filter((id) => board.notes[id]);
+}
+
+export function selectedArrowIds({ board, selection }: Selected): string[] {
+  return [...selection].filter((id) => board.arrows[id]);
 }

@@ -1,4 +1,4 @@
-import type { Board, Note, Point } from "./types";
+import type { Arrow, Board, DeletedNote, Note, Point } from "./types";
 
 export function createNote(id: string, at: Point, now: number): Note {
   return { id, x: at.x, y: at.y, title: "", body: "", tags: [], createdAt: now, updatedAt: now };
@@ -33,24 +33,81 @@ export const DAYS_IN_RECENTLY_DELETED = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function deleteNotes(board: Board, ids: Iterable<string>, now: number): Board {
+  const gone = [...new Set(ids)].filter((id) => board.notes[id]);
+  if (gone.length === 0) return board;
+
   const notes = { ...board.notes };
+  const arrows = { ...board.arrows };
   const deleted = { ...board.deleted };
-  let changed = false;
-  for (const id of ids) {
-    const note = notes[id];
-    if (!note) continue;
+  for (const id of gone) {
+    deleted[id] = { note: board.notes[id]!, deletedAt: now, arrows: [] };
     delete notes[id];
-    deleted[id] = { note, deletedAt: now };
-    changed = true;
   }
-  return changed ? { ...board, notes, deleted } : board;
+  for (const arrow of Object.values(board.arrows)) {
+    const ends = [arrow.from, arrow.to].filter((id) => !notes[id]);
+    if (ends.length === 0) continue;
+    delete arrows[arrow.id];
+    for (const id of ends) deleted[id]!.arrows.push(arrow);
+  }
+  return { ...board, notes, arrows, deleted };
 }
 
+/** Puts a deleted note back, with the arrows to notes that are still there. */
 export function restoreNote(board: Board, id: string): Board {
   const entry = board.deleted[id];
   if (!entry) return board;
-  const { [id]: _restored, ...deleted } = board.deleted;
-  return { ...putNote(board, entry.note), deleted };
+
+  const deleted: Record<string, DeletedNote> = { ...board.deleted };
+  delete deleted[id];
+  const arrows = { ...board.arrows };
+  for (const arrow of entry.arrows) {
+    const otherId = arrow.from === id ? arrow.to : arrow.from;
+    const other = deleted[otherId];
+    if (board.notes[otherId]) {
+      arrows[arrow.id] = arrow;
+    } else if (other && !other.arrows.some(({ id }) => id === arrow.id)) {
+      // The other note is deleted as well: it brings the arrow when it is restored.
+      deleted[otherId] = { ...other, arrows: [...other.arrows, arrow] };
+    }
+  }
+  return { ...putNote(board, entry.note), arrows, deleted };
+}
+
+export function findArrow(board: Board, a: string, b: string): Arrow | undefined {
+  return Object.values(board.arrows).find(
+    ({ from, to }) => (from === a && to === b) || (from === b && to === a),
+  );
+}
+
+/** Adds an arrow, unless the notes are connected already. The notes themselves stay as they are. */
+export function connect(board: Board, id: string, from: string, to: string): Board {
+  if (from === to || !board.notes[from] || !board.notes[to]) return board;
+  if (findArrow(board, from, to)) return board;
+  return { ...board, arrows: { ...board.arrows, [id]: { id, from, to, directed: true } } };
+}
+
+export function setDirected(board: Board, id: string, directed: boolean): Board {
+  const arrow = board.arrows[id];
+  if (!arrow || arrow.directed === directed) return board;
+  return { ...board, arrows: { ...board.arrows, [id]: { ...arrow, directed } } };
+}
+
+export function reverseArrow(board: Board, id: string): Board {
+  const arrow = board.arrows[id];
+  if (!arrow?.directed) return board;
+  const reversed = { ...arrow, from: arrow.to, to: arrow.from };
+  return { ...board, arrows: { ...board.arrows, [id]: reversed } };
+}
+
+export function deleteArrows(board: Board, ids: Iterable<string>): Board {
+  const arrows = { ...board.arrows };
+  let changed = false;
+  for (const id of ids) {
+    if (!arrows[id]) continue;
+    delete arrows[id];
+    changed = true;
+  }
+  return changed ? { ...board, arrows } : board;
 }
 
 /** Whole days until the note disappears from the list, at least 1 while it is there. */
