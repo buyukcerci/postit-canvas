@@ -1,0 +1,20 @@
+[package]
+name = "postit-canvas"
+version = "0.1.0"
+description = "Sticky notes on an endless canvas"
+edition = "2024"
+publish = false
+
+[lib]
+name = "postit_canvas_lib"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
