@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   addNote,
+  connectNotes,
   deleteSelection,
   expireDeleted,
   drop,
@@ -141,6 +142,19 @@ test("hidden notes are not selected, and select all takes their group instead", 
   select([a]);
   undo();
   expect(state().board.groups[groupId]!.collapsed).toBe(false);
+});
+
+test("an arrow dropped on a group gets a hint that fits the group", () => {
+  const [a, b] = [newNote("A"), newNote("B")];
+  select([a]);
+  groupSelection();
+  const groupId = state().board.notes[a]!.groupId!;
+  connectNotes(b, groupId);
+  expect(state().toast).toEqual({ text: "Drop the arrow on a note in the group", canUndo: false });
+  toggleCollapsed(groupId);
+  connectNotes(b, groupId);
+  expect(state().toast?.text).toBe("Expand the group to connect with a note in it");
+  expect(state().board.arrows).toEqual({});
 });
 
 test("a group that is dragged over a note does not swallow it", () => {

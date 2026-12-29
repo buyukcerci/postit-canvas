@@ -302,8 +302,12 @@ export function deleteSelection(): void {
 /** Draws an arrow between two notes and selects it, or selects the one that is there. */
 export function connectNotes(from: string, to: string): void {
   if (from === to) return;
-  if (get().board.groups[to]) {
-    set({ toast: { text: "Expand the group to connect with a note in it", canUndo: false } });
+  const group = get().board.groups[to];
+  if (group) {
+    const text = group.collapsed
+      ? "Expand the group to connect with a note in it"
+      : "Drop the arrow on a note in the group";
+    set({ toast: { text, canUndo: false } });
     return;
   }
   const existing = findArrow(get().board, from, to);
