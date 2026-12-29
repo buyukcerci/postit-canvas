@@ -1,6 +1,6 @@
 import type { Edge } from "@xyflow/react";
 import { NOTE_HEIGHT, NOTE_WIDTH } from "../board/geometry";
-import { COLLAPSED_SIZE, hiddenIn } from "../board/groups";
+import { COLLAPSED_SIZE, visibleEnd } from "../board/groups";
 import { noteTitle } from "../board/text";
 import type { Arrow, Board } from "../board/types";
 import type { AppState } from "../state/store";
@@ -68,10 +68,6 @@ export function createEdgeBuilder(): (input: Pick<AppState, "board" | "selection
     previous = next;
     return [...next.values()];
   };
-}
-
-function visibleEnd(board: Board, noteId: string): string {
-  return hiddenIn(board, board.notes[noteId]!)?.id ?? noteId;
 }
 
 function arrowEdge(

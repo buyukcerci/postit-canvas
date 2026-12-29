@@ -30,6 +30,11 @@ export function hiddenIn(board: Board, note: Note): Group | undefined {
   return group?.collapsed ? group : undefined;
 }
 
+/** Where an arrow to the note ends on the canvas: at the note, or at the collapsed group that hides it. */
+export function visibleEnd(board: Board, noteId: string): string {
+  return hiddenIn(board, board.notes[noteId]!)?.id ?? noteId;
+}
+
 /**
  * The frame around the notes of every group. It is always computed from the
  * notes and stored nowhere, so it cannot disagree with them. `moved` holds

@@ -144,6 +144,34 @@ test("hidden notes are not selected, and select all takes their group instead", 
   expect(state().board.groups[groupId]!.collapsed).toBe(false);
 });
 
+test("an arrow that a redo hides in a collapsed group cannot be deleted unseen", () => {
+  const [a, b] = [newNote("A"), newNote("B")];
+  connectNotes(a, b);
+  const [arrow] = Object.keys(state().board.arrows);
+  select([a, b]);
+  groupSelection();
+  toggleCollapsed(state().board.notes[a]!.groupId!);
+  undo();
+  select([arrow!]);
+  redo();
+  expect(state().selection.size).toBe(0);
+  deleteSelection();
+  expect(Object.keys(state().board.arrows)).toEqual([arrow]);
+});
+
+test("an arrow that leaves a collapsed group stays selected", () => {
+  const [a, b] = [newNote("A"), newNote("B")];
+  connectNotes(a, b);
+  const [arrow] = Object.keys(state().board.arrows);
+  select([a]);
+  groupSelection();
+  toggleCollapsed(state().board.notes[a]!.groupId!);
+  undo();
+  select([arrow!]);
+  redo();
+  expect([...state().selection]).toEqual([arrow]);
+});
+
 test("an arrow dropped on a group gets a hint that fits the group", () => {
   const [a, b] = [newNote("A"), newNote("B")];
   select([a]);

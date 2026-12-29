@@ -27,6 +27,7 @@ import {
   hiddenIn,
   removeFromGroup,
   takenRects,
+  visibleEnd,
 } from "../board/groups";
 import { emptyBoard, type Board, type Group, type Point } from "../board/types";
 import type { SaveStatus } from "../storage/autosave";
@@ -163,7 +164,10 @@ export function hideToast(): void {
 function isOnCanvas(board: Board, id: string): boolean {
   const note = board.notes[id];
   if (note) return !hiddenIn(board, note);
-  return Boolean(board.groups[id] ?? board.arrows[id]);
+  const arrow = board.arrows[id];
+  // Between two notes in the same collapsed group nothing is drawn.
+  if (arrow) return visibleEnd(board, arrow.from) !== visibleEnd(board, arrow.to);
+  return Boolean(board.groups[id]);
 }
 
 /** Drops things from the selection and the editor that are no longer on the canvas. */
