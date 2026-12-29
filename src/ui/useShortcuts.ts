@@ -20,10 +20,12 @@ import {
   useApp,
 } from "../state/store";
 import { openHelp } from "./Help";
+import { focusSearch } from "./Search";
 
 /** The list shown in the help window. Keep it in step with the handler below. */
 export const shortcuts: [keys: string, action: string][] = [
   ["N", "New note"],
+  ["Ctrl + F", "Search the titles"],
   ["Enter", "Write in the selected note, or rename the group"],
   ["Esc", "Finish writing, or select nothing"],
   ["Delete", "Delete what is selected; the notes of a group stay"],
@@ -77,6 +79,7 @@ export function useShortcuts(): void {
       const typing = isTyping(event.target);
 
       if (command) {
+        if (key === "f") return focusSearch;
         if (key === "0") return view.showAll;
         if (key === "+" || key === "=") return view.zoomIn;
         if (key === "-") return view.zoomOut;

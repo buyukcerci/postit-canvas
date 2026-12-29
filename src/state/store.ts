@@ -21,6 +21,7 @@ import {
   createGroup,
   deleteGroups,
   groupAt,
+  groupByTag,
   groupFrames,
   groupName,
   hiddenIn,
@@ -335,6 +336,32 @@ export function groupSelection(): void {
     const text = `${moved === 1 ? "1 note" : `${moved} notes`} left another group for this one`;
     set({ toast: { text, canUndo: true } });
   }
+}
+
+/** Returns the group, for the canvas to move there. */
+export function groupTag(tag: string): string | null {
+  const { groupId, added, elsewhere } = groupByTag(get().board, tag, crypto.randomUUID());
+  const newId = groupId ?? "";
+  if (added > 0) {
+    commit({ action: `group "${tag}"` }, (board) =>
+      changeGroup(groupByTag(board, tag, newId).board, newId, { collapsed: false }),
+    );
+  }
+  if (groupId) select([groupId]);
+
+  const notes = (count: number) => (count === 1 ? "1 note" : `${count} notes`);
+  let text = added > 0 ? `Grouped ${notes(added)} tagged "${tag}".` : "Nothing to add.";
+  if (elsewhere > 0) {
+    text += ` ${notes(elsewhere)} ${elsewhere === 1 ? "stays" : "stay"} in another group.`;
+  }
+  set({ toast: { text, canUndo: added > 0 } });
+  return groupId;
+}
+
+/** Selects a note and makes sure that it can be seen. */
+export function reveal(id: string): void {
+  commit({ action: "expand group" }, (board) => expandFor(board, id));
+  select([id]);
 }
 
 export function addSelectionToGroup(groupId: string): void {

@@ -1,4 +1,5 @@
 import { centerOf, contains, findFreeSpot, GAP, NOTE_HEIGHT, NOTE_WIDTH, noteRect, overlaps } from "./geometry";
+import { tagKey } from "./text";
 import type { Board, Group, Note, Point, Rect } from "./types";
 
 export const FRAME_PADDING = 18;
@@ -152,6 +153,70 @@ export function withoutEmptyGroups(board: Board): Board {
   const kept = groups.filter((group) => used.has(group.id));
   if (kept.length === groups.length) return board;
   return { ...board, groups: Object.fromEntries(kept.map((group) => [group.id, group])) };
+}
+
+export interface TagGrouping {
+  board: Board;
+  groupId: string | null;
+  /** How many notes were added to the group. */
+  added: number;
+  /** How many notes with the tag stay where they are, because they are in another group. */
+  elsewhere: number;
+}
+
+/**
+ * Puts the notes with a tag in one group: the one that has the tag as its name,
+ * or a new one. A note that is in another group stays there.
+ */
+export function groupByTag(board: Board, tag: string, newId: string): TagGrouping {
+  const key = tagKey(tag);
+  const tagged = Object.values(board.notes).filter((note) => note.tags.some((t) => tagKey(t) === key));
+  const free = tagged.filter((note) => !note.groupId).map((note) => note.id);
+  const existing = Object.values(board.groups).find((group) => tagKey(group.name.trim()) === key);
+  const elsewhere = tagged.filter(({ groupId }) => groupId && groupId !== existing?.id).length;
+
+  if (free.length === 0) {
+    return { board, groupId: existing?.id ?? null, added: 0, elsewhere };
+  }
+  if (existing) {
+    const next = addToGroup(board, existing.id, free);
+    return { board: next, groupId: existing.id, added: free.length, elsewhere };
+  }
+  const next = createGroup(gather(board, free), newId, tag, free);
+  return { board: next, groupId: newId, added: free.length, elsewhere };
+}
+
+/**
+ * Moves notes together, so that a frame around them has nothing else in it.
+ * When that is already so, they stay where the user has put them.
+ */
+function gather(board: Board, noteIds: string[]): Board {
+  const members = new Set(noteIds);
+  const others = Object.values(board.notes).filter((note) => !members.has(note.id));
+  const rest = { ...board, notes: Object.fromEntries(others.map((note) => [note.id, note])) };
+  const taken = takenRects(rest);
+  const frame = groupFrames(createGroup(board, "frame", "", noteIds)).get("frame")!;
+  if (!taken.some((rect) => overlaps(rect, frame))) return board;
+
+  const columns = Math.ceil(Math.sqrt(noteIds.length));
+  const rows = Math.ceil(noteIds.length / columns);
+  const size = {
+    width: columns * (NOTE_WIDTH + GAP) - GAP + 2 * FRAME_PADDING,
+    height: rows * (NOTE_HEIGHT + GAP) - GAP + FRAME_HEADER + FRAME_PADDING,
+  };
+  const middle = centerOf(frame);
+  const wanted = {
+    x: Math.round(middle.x - size.width / 2),
+    y: Math.round(middle.y - size.height / 2),
+  };
+  const place = findFreeSpot(size, wanted, taken);
+  const start = { x: place.x + FRAME_PADDING, y: place.y + FRAME_HEADER };
+  const notes = { ...board.notes };
+  gridPlaces(start, noteIds.length, columns).forEach((at, index) => {
+    const id = noteIds[index]!;
+    notes[id] = { ...notes[id]!, ...at };
+  });
+  return { ...board, notes };
 }
 
 function setGroup(board: Board, noteIds: string[], groupId: string | null): Board {

@@ -154,6 +154,25 @@ check("a group collapses with its arrows, moves as one and comes back", async ({
   assert.ok(Math.abs(after.x - before.x + 20) < 3 && Math.abs(after.y - before.y + 30) < 3);
 });
 
+check("a search result moves the canvas to a note in a collapsed group", async ({ open }) => {
+  const { page } = await open();
+  await addNoteAt(page, 480, 260, "Far away");
+  await page.keyboard.press("Control+g");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("c");
+  for (let i = 0; i < 4; i++) await drag(page, { x: 1100, y: 650 }, { x: 300, y: 650 });
+  await addNoteAt(page, 700, 400, "Here");
+
+  await page.keyboard.press("Control+f");
+  await page.keyboard.type("far");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+  const found = await note(page, "Far away").boundingBox();
+  const canvas = await page.locator(".canvas").boundingBox();
+  assert.ok(Math.abs(found.x + found.width / 2 - canvas.x - canvas.width / 2) < 3);
+  assert.ok(Math.abs(found.y + found.height / 2 - canvas.y - canvas.height / 2) < 3);
+});
+
 check("an edit survives closing the window right after the last key", async ({ open }) => {
   const first = await open();
   await first.page.keyboard.press("n");

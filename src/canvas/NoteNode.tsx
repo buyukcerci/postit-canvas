@@ -1,5 +1,5 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { NoteEditor } from "./NoteEditor";
 import { Anchor } from "./Anchor";
 import { CENTER, type NoteNodeType } from "./nodes";
@@ -9,6 +9,8 @@ const sides = [Position.Top, Position.Right, Position.Bottom, Position.Left];
 export const NoteNode = memo(function NoteNode({ data, selected }: NodeProps<NoteNodeType>) {
   const { note, editing } = data;
   const [hovered, setHovered] = useState(false);
+  // The editor replaces the element, and then the browser never says that the mouse has left it.
+  useEffect(() => setHovered(false), [editing]);
   if (editing) {
     return (
       <>

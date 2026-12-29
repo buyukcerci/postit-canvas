@@ -24,7 +24,7 @@ async function start(backend: ReturnType<typeof fakeBackend>) {
 test("saved notes appear and opening them does not write the file", async () => {
   const backend = fakeBackend({ status: "ready", board: file, notice: null });
   await start(backend);
-  expect(screen.getByText("Kept")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Kept" })).toBeTruthy();
   await act(() => backend.clickClose());
   expect(backend).toMatchObject({ closed: true, saves: 0 });
 });
@@ -92,5 +92,5 @@ test("a file that could not be read can be tried again", async () => {
   expect(screen.getByRole("alert").textContent).toContain("in use");
   backend.loaded = { status: "ready", board: file, notice: null };
   await user.click(screen.getByText("Try again"));
-  expect(await screen.findByText("Kept")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Kept" })).toBeTruthy();
 });

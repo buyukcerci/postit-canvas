@@ -1,5 +1,8 @@
 import type { Viewport } from "@xyflow/react";
 
+export const MIN_ZOOM = 0.1;
+export const MAX_ZOOM = 2;
+
 /** Where the user was looking. A convenience only, so it lives outside the notes file. */
 const KEY = "viewport";
 

@@ -1,9 +1,16 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { App } from "./App";
 import { emptyBoard } from "./board/types";
-import { connectNotes, groupSelection, select, useApp } from "./state/store";
+import {
+  connectNotes,
+  groupSelection,
+  select,
+  toggleCollapsed,
+  useApp,
+  writeNote,
+} from "./state/store";
 import { drag } from "./test/drag";
 
 const notes = () => Object.values(useApp.getState().board.notes);
@@ -120,8 +127,8 @@ test("notes are grouped, collapsed, dragged as one and ungrouped", async () => {
   expect(notes().map((note) => note.groupId)).toEqual([group.id, group.id, null]);
 
   await user.click(screen.getByRole("button", { name: "Collapse Plans" }));
-  expect(screen.queryByText("One")).toBeNull();
-  expect(screen.getByText("Outside")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "One" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "Outside" })).toBeTruthy();
   screen.getByText("2 notes");
   // The arrow is still there and ends at the group now.
   expect(document.querySelectorAll(".arrow-line")).toHaveLength(1);
@@ -131,11 +138,11 @@ test("notes are grouped, collapsed, dragged as one and ungrouped", async () => {
   expect(notes().map((note) => note.y - one!.y)).toEqual([100, 100, 0]);
 
   await user.click(screen.getByRole("button", { name: "Expand Plans" }));
-  screen.getByText("One");
+  screen.getByRole("heading", { name: "One" });
   await user.click(screen.getByRole("button", { name: "Delete group" }));
   expect(notes().map((note) => note.groupId)).toEqual([null, null, null]);
   await user.keyboard("{Control>}z{/Control}");
-  screen.getByText("Plans");
+  screen.getByRole("heading", { name: "Plans" });
 });
 
 test("a note joins a group when it is dropped in it", () => {
@@ -188,4 +195,64 @@ test("the list of shortcuts opens with ?", async () => {
   render(<App />);
   await user.keyboard("?");
   expect(screen.getByRole("dialog", { name: "Shortcuts" })).toBeTruthy();
+});
+
+describe("sidebar", () => {
+  async function threeNotes(user: ReturnType<typeof userEvent.setup>) {
+    render(<App />);
+    for (const [title, tag] of [["Özet", "work"], ["Shopping", ""], ["Plan özel", "Work"]] as const) {
+      await user.keyboard("n");
+      await user.keyboard(title);
+      if (tag) await user.type(screen.getByLabelText("Add a tag"), tag);
+      await user.keyboard("{Escape}");
+    }
+  }
+  const results = () =>
+    within(screen.getByRole("list", { name: "Found notes" }))
+      .queryAllByRole("button")
+      .map((button) => button.querySelector(".row-title")!.textContent);
+
+  test("the search looks at titles, without accents and case", async () => {
+    const user = userEvent.setup();
+    await threeNotes(user);
+    await user.keyboard("{Control>}f{/Control}oze");
+    expect(results()).toEqual(["Özet", "Plan özel"]);
+    await user.clear(screen.getByRole("searchbox"));
+    expect(results()).toHaveLength(3);
+    await user.type(screen.getByRole("searchbox"), "work");
+    expect(results()).toEqual([]);
+    screen.getByText("No title contains “work”.");
+  });
+
+  test("choosing a result selects the note and expands its group", async () => {
+    const user = userEvent.setup();
+    await threeNotes(user);
+    const shopping = notes()[1]!;
+    act(() => select([shopping.id]));
+    act(groupSelection);
+    const groupId = notes()[1]!.groupId!;
+    act(() => toggleCollapsed(groupId));
+    expect(nodeOf(shopping.id)).toBeNull();
+
+    await user.click(screen.getByRole("searchbox"));
+    await user.keyboard("shop{Enter}");
+    expect(useApp.getState().board.groups[groupId]!.collapsed).toBe(false);
+    expect([...useApp.getState().selection]).toEqual([shopping.id]);
+    expect(nodeOf(shopping.id)).toBeTruthy();
+  });
+
+  test("all notes with a tag are grouped, and a changed tag moves nothing later", async () => {
+    const user = userEvent.setup();
+    await threeNotes(user);
+    await user.click(screen.getByRole("button", { name: "Group all notes tagged work" }));
+    const [ozet, shopping, plan] = notes();
+    expect(ozet!.groupId).toBeTruthy();
+    expect(plan!.groupId).toBe(ozet!.groupId);
+    expect(shopping!.groupId).toBeNull();
+    screen.getByText('Grouped 2 notes tagged "work".');
+
+    act(() => writeNote(ozet!.id, { tags: [] }));
+    act(() => writeNote(shopping!.id, { tags: ["work"] }));
+    expect(notes().map((note) => note.groupId)).toEqual([ozet!.groupId, null, ozet!.groupId]);
+  });
 });

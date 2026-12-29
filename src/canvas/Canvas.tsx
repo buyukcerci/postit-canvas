@@ -27,7 +27,7 @@ import { createEdgeBuilder, type CanvasEdge } from "./edges";
 import { GroupNode } from "./GroupNode";
 import { NoteNode } from "./NoteNode";
 import { createNodeBuilder, type CanvasNode, type DragPositions } from "./nodes";
-import { loadViewport, saveViewport } from "./viewport";
+import { loadViewport, MAX_ZOOM, MIN_ZOOM, saveViewport } from "./viewport";
 
 const nodeTypes = { note: NoteNode, noteGroup: GroupNode };
 const edgeTypes = { arrow: ArrowEdge };
@@ -35,9 +35,6 @@ const noDrag: DragPositions = new Map();
 const multiSelectKeys = ["Control", "Meta", "Shift"];
 // The project asks for this link only from commercial users; the credit is in the README.
 const proOptions = { hideAttribution: true };
-
-export const MIN_ZOOM = 0.1;
-export const MAX_ZOOM = 2;
 
 /**
  * React Flow moves notes and groups. For the board, moving a group is moving

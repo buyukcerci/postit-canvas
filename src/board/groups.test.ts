@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { createNote, deleteNotes, putNote } from "./board";
 import { contains, centerOf, NOTE_HEIGHT, NOTE_WIDTH, noteRect, overlaps } from "./geometry";
 import {
@@ -9,6 +9,7 @@ import {
   deleteGroups,
   FRAME_HEADER,
   FRAME_PADDING,
+  groupByTag,
   groupBox,
   groupFrames,
   removeFromGroup,
@@ -80,4 +81,39 @@ test("free places keep clear of hidden notes too", () => {
   const collapsed = changeGroup(grouped, "g", { collapsed: true });
   expect(takenRects(collapsed)).toEqual(takenRects(grouped));
   expect(takenRects(grouped)).toHaveLength(3);
+});
+
+describe("grouping by tag", () => {
+  const tag = (board: Board, id: string, ...tags: string[]) =>
+    putNote(board, { ...board.notes[id]!, tags });
+
+  test("a note in another group stays there and is counted", () => {
+    const board = tag(tag(tag(grouped, "a", "x"), "c", "X"), "d", "x");
+    const result = groupByTag(board, "x", "new");
+    expect(result).toMatchObject({ groupId: "new", added: 2, elsewhere: 1 });
+    expect(groupIds(result.board)).toEqual(["g", "g", "new", "new"]);
+    expect(result.board.groups.new!.name).toBe("x");
+  });
+
+  test("notes that already lie together do not move", () => {
+    const board = tag(tag(row, "a", "x"), "b", "x");
+    const next = groupByTag(board, "x", "new").board;
+    expect(next.notes.b).toMatchObject({ x: 300, y: 0 });
+  });
+
+  test("scattered notes come together in a free place", () => {
+    const board = tag(tag(row, "a", "x"), "d", "x");
+    const next = groupByTag(board, "x", "new").board;
+    const frame = groupFrames(next).get("new")!;
+    for (const id of ["b", "c"]) expect(overlaps(frame, noteRect(next.notes[id]!))).toBe(false);
+    expect(frame.width).toBeLessThan(600);
+  });
+
+  test("a second time only adds what is new, to the same group", () => {
+    const first = groupByTag(tag(row, "a", "x"), "x", "new").board;
+    expect(groupByTag(first, "x", "other")).toMatchObject({ board: first, groupId: "new", added: 0 });
+    const second = groupByTag(tag(first, "c", "x"), "x", "other");
+    expect(second).toMatchObject({ groupId: "new", added: 1 });
+    expect(groupIds(second.board)).toEqual(["new", null, "new", null]);
+  });
 });

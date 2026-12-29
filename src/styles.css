@@ -429,6 +429,8 @@ dialog::backdrop {
   top: 14px;
   left: 50%;
   z-index: 10;
+  width: max-content;
+  max-width: 90%;
   transform: translateX(-50%);
 }
 
@@ -717,4 +719,46 @@ dialog::backdrop {
 
 .selection-bar select {
   max-width: 150px;
+}
+
+.search {
+  flex: 1 1 200px;
+  border-top: 0;
+}
+
+.search .rows {
+  flex: 1;
+  max-height: none;
+}
+
+.search-field {
+  flex: none;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+}
+
+.row-button {
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-button:hover {
+  background: #f3efe4;
+}
+
+.row-button:focus-visible {
+  outline-offset: -2px;
+}
+
+.row .tag {
+  background: rgb(120 95 10 / 11%);
 }
