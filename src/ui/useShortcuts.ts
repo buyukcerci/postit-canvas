@@ -95,9 +95,11 @@ export function useShortcuts(): void {
       if (typing) return;
       // A click on a button takes the focus from an open note. What is typed then is
       // meant for the note and must not delete it or do anything else to the canvas.
+      // Only N works once the open note was moved out of view: it cannot be meant for the note.
       const { editing } = useApp.getState();
-      if (editing && (key.length === 1 || key === "Delete" || key === "Backspace")) return;
-      if (key === "n") return () => addNote(view.center(), { avoidOthers: true });
+      const isNew = key === "n" && !(editing && view.isDrawn(editing.id));
+      if (editing && !isNew && (key.length === 1 || key === "Delete" || key === "Backspace")) return;
+      if (isNew) return () => addNote(view.center(), { avoidOthers: true });
       if (key === "?") return openHelp;
       if (key === "Delete" || key === "Backspace") return deleteSelection;
       if (key === "Escape") return () => select([]);

@@ -25,6 +25,11 @@ export function useCanvasView() {
           y: box.top + box.height / 2,
         });
       },
+      /** Whether any part of a note or group is in view. Nothing else is on the page. */
+      isDrawn(id: string): boolean {
+        const nodes = document.querySelectorAll<HTMLElement>(".react-flow__node");
+        return [...nodes].some((node) => node.dataset.id === id);
+      },
       /** Moves the canvas until the note is in the middle, close enough to read. */
       showNote(note: Point): void {
         void flow.setCenter(note.x + NOTE_WIDTH / 2, note.y + NOTE_HEIGHT / 2, {

@@ -105,6 +105,45 @@ test("Delete and letters typed inside a note change the text, not the canvas", a
   expect(notes()[0]!.title).toBe("n");
 });
 
+describe("when the open note was dragged out of view", () => {
+  async function dragAway(user: ReturnType<typeof userEvent.setup>) {
+    render(<App />);
+    await user.keyboard("n");
+    await user.keyboard("First");
+    await user.type(screen.getByLabelText("Add a tag"), "idea");
+    drag(pane(), { x: 1100, y: 700 }, { x: 100, y: 700 });
+    expect(screen.queryByLabelText("Title")).toBeNull();
+    expect(document.querySelector(".note")).toBeNull();
+  }
+
+  test("N makes a new note in view, and the first one keeps its text", async () => {
+    const user = userEvent.setup();
+    await dragAway(user);
+    await user.keyboard("n");
+    expect(document.activeElement).toBe(screen.getByLabelText("Title"));
+    await user.keyboard("nice{Escape}");
+    expect(notes()).toMatchObject([{ title: "First", tags: ["idea"] }, { title: "nice" }]);
+    expect(nodeOf(notes()[1]!.id)).toBeTruthy();
+  });
+
+  test("Delete, Backspace and the other letters still do nothing to it", async () => {
+    const user = userEvent.setup();
+    await dragAway(user);
+    const { board } = useApp.getState();
+    await user.keyboard("{Backspace}{Delete}cldr");
+    expect(useApp.getState().board).toBe(board);
+  });
+
+  test("Enter goes back to it for writing", async () => {
+    const user = userEvent.setup();
+    await dragAway(user);
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(screen.getByLabelText("Title"));
+    await user.keyboard(" again");
+    expect(notes()).toMatchObject([{ title: "First again" }]);
+  });
+});
+
 test("a note can be dragged", () => {
   render(<App />);
   fireEvent.doubleClick(pane(), { clientX: 500, clientY: 400 });
