@@ -1,13 +1,15 @@
 mod board;
+mod look;
 mod storage;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use board::BoardFile;
+use look::{Look, LookFile};
 use storage::{Loaded, Saved, Storage};
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, State, Url, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State, Url, WebviewWindow, WebviewWindowBuilder};
 
 /// Puts all data of the app in another folder, for tests and trial runs.
 const DATA_DIR_VARIABLE: &str = "POSTIT_CANVAS_DATA_DIR";
@@ -23,6 +25,16 @@ fn load_board(storage: State<SharedStorage>) -> Loaded {
 #[tauri::command(async)]
 fn save_board(storage: State<SharedStorage>, board: BoardFile) -> Result<Saved, String> {
     lock(&storage).save(&board)
+}
+
+/// Applies the look to the parts of the window outside the page and remembers it.
+#[tauri::command(async)]
+fn set_look(window: WebviewWindow, file: State<LookFile>, look: Look) -> Result<(), String> {
+    window
+        .set_theme(Some(look.theme()))
+        .and_then(|()| window.set_background_color(Some(look.background())))
+        .map_err(|error| error.to_string())?;
+    file.write(look).map_err(|error| error.to_string())
 }
 
 /// A panic in an earlier call leaves nothing half done here, so its mark on the lock is ignored.
@@ -43,12 +55,16 @@ pub fn run() {
         }));
     }
     builder
-        .invoke_handler(tauri::generate_handler![load_board, save_board])
+        .invoke_handler(tauri::generate_handler![load_board, save_board, set_look])
         .setup(move |app| {
             let data_dir = match &other_dir {
                 Some(dir) => dir.clone(),
                 None => app.path().app_data_dir()?,
             };
+            let look_file = LookFile::new(&data_dir);
+            // Without a choice the window follows the system.
+            let chosen = look_file.read();
+            app.manage(look_file);
             app.manage(Mutex::new(Storage::new(data_dir)));
 
             let config = app
@@ -59,12 +75,19 @@ pub fn run() {
                 .expect("tauri.conf.json describes one window")
                 .clone();
             let mut window = WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .theme(chosen.map(Look::theme))
+                // Shown only with the right background, so that nothing white flashes up.
+                .visible(false)
                 .on_navigation(is_own_page)
                 .on_new_window(|_, _| NewWindowResponse::Deny);
             if let Some(dir) = other_dir {
                 window = window.data_directory(dir.join("webview"));
             }
-            window.build()?;
+            let window = window.build()?;
+            let look = chosen.unwrap_or_else(|| window.theme().map_or(Look::Light, Look::from));
+            window.set_background_color(Some(look.background()))?;
+            window.show()?;
+            window.set_focus()?;
             Ok(())
         })
         .run(tauri::generate_context!())

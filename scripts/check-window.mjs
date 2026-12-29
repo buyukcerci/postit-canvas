@@ -173,6 +173,38 @@ check("a search result moves the canvas to a note in a collapsed group", async (
   assert.ok(Math.abs(found.y + found.height / 2 - canvas.y - canvas.height / 2) < 3);
 });
 
+check("the look follows the switch at once and after a restart", async ({ open }) => {
+  const background = (page) =>
+    page.locator(".react-flow").evaluate((element) => getComputedStyle(element).backgroundColor);
+  const looks = { true: "rgb(31, 30, 27)", false: "rgb(244, 242, 237)" };
+
+  const first = await open();
+  const lookSwitch = first.page.getByRole("switch", { name: "Dark mode" });
+  const atStart = await lookSwitch.getAttribute("aria-checked");
+  assert.equal(await background(first.page), looks[atStart], "it starts like the system");
+  // Twice, so that the look after the restart is once the other one than the system has.
+  let app = first;
+  for (let round = 0; round < 2; round++) {
+    const button = app.page.getByRole("switch", { name: "Dark mode" });
+    const wanted = (await button.getAttribute("aria-checked")) === "true" ? "false" : "true";
+    await button.click();
+    assert.equal(await background(app.page), looks[wanted]);
+    await app.close();
+    app = await open();
+    assert.equal(await background(app.page), looks[wanted], "it is remembered");
+    const restarted = app.page.getByRole("switch", { name: "Dark mode" });
+    assert.equal(await restarted.getAttribute("aria-checked"), wanted);
+  }
+
+  // The dots move and grow with the canvas.
+  const dots = app.page.locator(".react-flow__background pattern");
+  const width = Number(await dots.getAttribute("width"));
+  await app.page.mouse.move(700, 400);
+  await app.page.mouse.wheel(0, -300);
+  await app.page.waitForTimeout(300);
+  assert.ok(Number(await dots.getAttribute("width")) > width);
+});
+
 check("an edit survives closing the window right after the last key", async ({ open }) => {
   const first = await open();
   await first.page.keyboard.press("n");

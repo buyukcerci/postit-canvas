@@ -1,15 +1,43 @@
+/*
+ * Every colour is here, with its light and its dark value. The browser picks by
+ * color-scheme: the one of the system, or the one the user has chosen.
+ */
 :root {
-  --ink: #2f2d29;
-  --ink-soft: #6d685e;
-  --line: #ddd8cc;
-  --canvas: #f4f2ed;
-  --surface: #fffefb;
-  --paper: #fdf0b4;
-  --paper-edge: #ead98c;
-  --accent: #2f6f8f;
-  --accent-soft: #d9e8ef;
-  --danger: #a5372a;
-  --shadow: 0 1px 2px rgb(60 50 20 / 14%), 0 4px 12px rgb(60 50 20 / 10%);
+  color-scheme: light dark;
+
+  --ink: light-dark(#2f2d29, #e9e5da);
+  --ink-soft: light-dark(#6d685e, #aca695);
+  --line: light-dark(#ddd8cc, #45423a);
+  /* The window has the same background before the page is there, see src-tauri/src/look.rs. */
+  --canvas: light-dark(#f4f2ed, #1f1e1b);
+  --dots: light-dark(#c9c3b4, #3f3d37);
+  --surface: light-dark(#fffefb, #2a2925);
+  --surface-hover: light-dark(#f3efe4, #38362f);
+  --field: light-dark(#ffffff, #1f1e1b);
+  --paper: light-dark(#fdf0b4, #4d4425);
+  --paper-edge: light-dark(#ead98c, #6e6236);
+  --paper-ink-soft: light-dark(#6d685e, #c4bb9c);
+  --tag: light-dark(#ecdca0, #655a34);
+  --tag-hover: light-dark(#dbc985, #716539);
+  --frame: light-dark(#cfc8b6, #58544a);
+  --frame-fill: light-dark(rgb(255 255 255 / 45%), rgb(255 255 255 / 5%));
+  --hover: light-dark(rgb(120 105 60 / 10%), rgb(255 255 255 / 9%));
+  --arrow: light-dark(#857d6c, #a39b86);
+  --accent: light-dark(#2f6f8f, #7fb9d6);
+  --accent-soft: light-dark(#cfe2eb, #2c4552);
+  --action: light-dark(#2f6f8f, #35718f);
+  --action-hover: light-dark(#275e79, #3f819f);
+  --on-action: light-dark(#ffffff, #ffffff);
+  --danger: light-dark(#a5372a, #f09a8c);
+  --notice: light-dark(#fbe9b8, #54471f);
+  --urgent: light-dark(#f7d9d3, #5c2d26);
+  --toast: light-dark(#3a3731, #48453d);
+  --on-toast: light-dark(#ffffff, #ffffff);
+  --toast-button: light-dark(rgb(255 255 255 / 16%), rgb(255 255 255 / 16%));
+  --scroll-bar: light-dark(rgb(90 75 20 / 35%), rgb(255 250 230 / 30%));
+  --shade: light-dark(rgb(60 50 20 / 14%), rgb(0 0 0 / 35%));
+  --backdrop: light-dark(rgb(40 35 20 / 25%), rgb(0 0 0 / 50%));
+  --shadow: 0 1px 2px var(--shade), 0 4px 12px var(--shade);
 
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
   font-size: 14px;
@@ -17,10 +45,18 @@
   background: var(--canvas);
 }
 
+:root[data-look="light"] {
+  color-scheme: light;
+}
+
+:root[data-look="dark"] {
+  color-scheme: dark;
+}
+
 * {
   box-sizing: border-box;
   scrollbar-width: thin;
-  scrollbar-color: rgb(90 75 20 / 35%) transparent;
+  scrollbar-color: var(--scroll-bar) transparent;
 }
 
 html,
@@ -89,7 +125,7 @@ textarea {
 }
 
 .button:hover:not(:disabled) {
-  background: #f3efe4;
+  background: var(--surface-hover);
 }
 
 .button:disabled {
@@ -98,13 +134,13 @@ textarea {
 }
 
 .button.is-primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--on-action);
 }
 
 .button.is-primary:hover:not(:disabled) {
-  background: #275e79;
+  background: var(--action-hover);
 }
 
 .button.is-danger {
@@ -159,7 +195,7 @@ kbd {
 
 .react-flow {
   --xy-background-color: var(--canvas);
-  --xy-background-pattern-color: #d5d0c3;
+  --xy-background-pattern-color: var(--dots);
 }
 
 /* The box around a finished box selection would lie on top of the notes and catch their clicks. */
@@ -218,7 +254,7 @@ h3.note-title {
 }
 
 .note-title.is-empty {
-  color: var(--ink-soft);
+  color: var(--paper-ink-soft);
   font-weight: 400;
 }
 
@@ -254,7 +290,7 @@ h3.note-title {
   overflow: hidden;
   border: 0;
   border-radius: 9px;
-  background: rgb(120 95 10 / 13%);
+  background: var(--tag);
   font-size: 12px;
   line-height: 18px;
   text-overflow: ellipsis;
@@ -266,7 +302,7 @@ h3.note-title {
 }
 
 .tag.is-removable:hover {
-  background: rgb(120 95 10 / 24%);
+  background: var(--tag-hover);
 }
 
 .note.is-editing input,
@@ -297,7 +333,11 @@ h3.note-title {
 
 ::placeholder {
   color: var(--ink-soft);
-  opacity: 0.75;
+  opacity: 1;
+}
+
+.note ::placeholder {
+  color: var(--paper-ink-soft);
 }
 
 /* Help */
@@ -308,11 +348,11 @@ dialog {
   border-radius: 12px;
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 12px 40px rgb(40 35 20 / 25%);
+  box-shadow: 0 12px 40px var(--shade);
 }
 
 dialog::backdrop {
-  background: rgb(40 35 20 / 25%);
+  background: var(--backdrop);
 }
 
 .help-content {
@@ -362,13 +402,13 @@ dialog::backdrop {
   align-items: center;
   gap: 12px;
   padding: 8px 12px;
-  background: #fbe9b8;
+  background: var(--notice);
   border-bottom: 1px solid var(--line);
   user-select: text;
 }
 
 .message.is-urgent {
-  background: #f7d9d3;
+  background: var(--urgent);
 }
 
 .message p {
@@ -440,18 +480,18 @@ dialog::backdrop {
   gap: 12px;
   padding: 7px 8px 7px 16px;
   border-radius: 10px;
-  background: #3a3731;
-  color: #fff;
+  background: var(--toast);
+  color: var(--on-toast);
   box-shadow: var(--shadow);
 }
 
 .toast .button {
-  border-color: transparent;
-  background: rgb(255 255 255 / 16%);
+  border-color: var(--on-toast);
+  background: transparent;
 }
 
 .toast .button:hover {
-  background: rgb(255 255 255 / 28%);
+  background: var(--toast-button);
 }
 
 /* Sidebar */
@@ -534,7 +574,7 @@ dialog::backdrop {
 /* Arrows */
 
 .react-flow {
-  --xy-edge-stroke: #857d6c;
+  --xy-edge-stroke: var(--arrow);
   --xy-edge-stroke-width: 2;
   --xy-edge-stroke-selected: var(--accent);
   --xy-connectionline-stroke: var(--accent);
@@ -581,7 +621,7 @@ dialog::backdrop {
 .react-flow__handle {
   width: 13px;
   height: 13px;
-  border: 2px solid #fff;
+  border: 2px solid var(--surface);
   border-radius: 50%;
   background: var(--accent);
 }
@@ -615,14 +655,14 @@ dialog::backdrop {
 .group {
   width: 100%;
   height: 100%;
-  border: 1.5px solid #cfc8b6;
+  border: 1.5px solid var(--frame);
   border-radius: 12px;
-  background: rgb(255 255 255 / 45%);
+  background: var(--frame-fill);
 }
 
 .group.is-target {
   border-color: var(--accent);
-  background: rgb(217 232 239 / 60%);
+  background: var(--accent-soft);
 }
 
 .react-flow__node.selected .group,
@@ -642,7 +682,7 @@ dialog::backdrop {
 }
 
 .group-header:hover {
-  background: rgb(120 105 60 / 8%);
+  background: var(--hover);
 }
 
 .group-header h3,
@@ -683,7 +723,7 @@ dialog::backdrop {
 }
 
 .group-toggle:hover {
-  background: rgb(120 105 60 / 16%);
+  background: var(--hover);
 }
 
 .group-toggle svg {
@@ -705,7 +745,7 @@ dialog::backdrop {
     3px 3px 0 0 var(--paper-edge),
     6px 6px 0 -1px var(--paper),
     6px 6px 0 0 var(--paper-edge),
-    0 5px 14px 4px rgb(60 50 20 / 12%);
+    0 5px 14px 4px var(--shade);
 }
 
 .react-flow__node.selected .group.is-collapsed {
@@ -738,7 +778,7 @@ dialog::backdrop {
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 7px;
-  background: #fff;
+  background: var(--field);
 }
 
 .row-button {
@@ -752,13 +792,60 @@ dialog::backdrop {
 }
 
 .row-button:hover {
-  background: #f3efe4;
+  background: var(--surface-hover);
 }
 
 .row-button:focus-visible {
   outline-offset: -2px;
 }
 
-.row .tag {
-  background: rgb(120 95 10 / 11%);
+.group.is-collapsed .group-count,
+.group.is-collapsed .group-toggle svg {
+  color: var(--paper-ink-soft);
+  stroke: var(--paper-ink-soft);
+}
+
+/* The zoom buttons of React Flow */
+.react-flow__controls {
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--surface-hover);
+  --xy-controls-button-color: var(--ink);
+  --xy-controls-button-color-hover: var(--ink);
+  --xy-controls-button-border-color: var(--line);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+/* The switch between the light and the dark look */
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.switch-track {
+  display: flex;
+  width: 30px;
+  height: 17px;
+  padding: 2px;
+  border: 1px solid var(--ink-soft);
+  border-radius: 9px;
+}
+
+.switch-knob {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--ink-soft);
+}
+
+.switch[aria-checked="true"] .switch-track {
+  justify-content: flex-end;
+  border-color: var(--accent);
+}
+
+.switch[aria-checked="true"] .switch-knob {
+  background: var(--accent);
 }

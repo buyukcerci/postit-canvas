@@ -166,10 +166,9 @@ export function Canvas() {
         zoomOnDoubleClick={false}
         deleteKeyCode={null}
         multiSelectionKeyCode={multiSelectKeys}
-        forceColorMode="light"
         proOptions={proOptions}
       >
-        <Background gap={28} size={1.5} />
+        <Background gap={24} size={2} />
         <Controls showInteractive={false} showFitView={false} position="bottom-right" />
       </ReactFlow>
       {nodes.length === 0 && (

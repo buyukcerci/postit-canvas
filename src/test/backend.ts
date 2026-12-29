@@ -1,3 +1,4 @@
+import type { Look } from "../look";
 import type { Backend, Loaded } from "../storage/backend";
 import type { BoardFile } from "../storage/boardFile";
 
@@ -18,6 +19,11 @@ export function fakeBackend(loaded: Loaded = { status: "ready", board: null, not
       fake.saves++;
       fake.file = structuredClone(board);
       return { backupProblem: null };
+    },
+    look: null as Look | null,
+    async setLook(look: Look) {
+      if (fake.problem) throw fake.problem;
+      fake.look = look;
     },
     async onClose(ask: () => Promise<boolean>) {
       mayClose = ask;

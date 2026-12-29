@@ -29,6 +29,7 @@ import {
   takenRects,
 } from "../board/groups";
 import { emptyBoard, type Board, type Group, type Point } from "../board/types";
+import type { Look } from "../look";
 import type { SaveStatus } from "../storage/autosave";
 import type { Loaded, Notice } from "../storage/backend";
 
@@ -58,6 +59,8 @@ export interface AppState {
   editing: { id: string; field: EditField } | null;
   /** The canvas is usable only in "ready". */
   phase: { status: "loading" } | { status: "ready" } | Exclude<Loaded, { status: "ready" }>;
+  /** The look the user has chosen in this run. Without it the window decides, see look.ts. */
+  look: Look | null;
   notice: Notice | null;
   saveStatus: SaveStatus;
   /** The window should close, but the last changes could not be saved. */
@@ -72,6 +75,7 @@ export const initialState: AppState = {
   selection: new Set(),
   editing: null,
   phase: { status: "loading" },
+  look: null,
   notice: null,
   saveStatus: { kind: "saved", backupProblem: null },
   askBeforeClosing: false,

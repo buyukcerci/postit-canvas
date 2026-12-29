@@ -3,6 +3,16 @@ import { afterEach, beforeEach } from "vitest";
 import { initialState, useApp } from "../state/store";
 
 // jsdom has no layout. React Flow needs a size for the canvas and these browser parts.
+/** What the browser answers when the page asks for the look of the system. */
+export function systemLook(look: "light" | "dark"): typeof window.matchMedia {
+  return (query) =>
+    ({
+      matches: query.includes(look),
+      addEventListener() {},
+      removeEventListener() {},
+    }) as unknown as MediaQueryList;
+}
+
 class NoResizeObserver {
   observe() {}
   unobserve() {}
@@ -43,6 +53,8 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
 };
 
 beforeEach(() => {
+  delete document.documentElement.dataset.look;
+  window.matchMedia = systemLook("light");
   localStorage.clear();
   useApp.setState({ ...initialState, phase: { status: "ready" } }, true);
 });

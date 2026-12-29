@@ -60,7 +60,10 @@ export async function startApp({ exe, dataDir }) {
   let browser;
   for (let attempt = 0; !browser; attempt++) {
     try {
-      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, {
+        // Otherwise Playwright tells the page that the system is light.
+        noDefaults: true,
+      });
     } catch (error) {
       if (attempt === 60 || child.exitCode !== null) {
         child.kill();

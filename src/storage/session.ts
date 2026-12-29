@@ -1,5 +1,6 @@
 import { expireDeleted, useApp } from "../state/store";
 import { emptyBoard } from "../board/types";
+import { showLook, type Look } from "../look";
 import { createAutosave, type Autosave } from "./autosave";
 import { tauriBackend, type Backend } from "./backend";
 import { fromFile, toFile } from "./boardFile";
@@ -67,6 +68,18 @@ async function mayClose(): Promise<boolean> {
   const saved = await Promise.race([saveNow(), patience]);
   if (!saved) useApp.setState({ askBeforeClosing: true });
   return saved;
+}
+
+/** Changes the look at once. That it could not be stored is no reason to keep the old one. */
+export async function chooseLook(look: Look): Promise<void> {
+  showLook(look);
+  useApp.setState({ look });
+  try {
+    await backend.setLook(look);
+  } catch (error) {
+    const text = `The look could not be remembered for the next start. ${String(error)}`;
+    useApp.setState({ toast: { text, canUndo: false } });
+  }
 }
 
 export function closeWithoutSaving(): Promise<void> {

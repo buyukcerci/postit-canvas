@@ -6,6 +6,7 @@
   "permissions": [
     "allow-load-board",
     "allow-save-board",
+    "allow-set-look",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-destroy"

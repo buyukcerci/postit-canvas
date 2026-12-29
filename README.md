@@ -26,7 +26,8 @@ Everything is in one file, `board.json`, in the app's data folder. On Windows th
 - `backups\` holds older copies: the ten newest, then one per hour for a day and one per day for a month. If `board.json` is damaged or missing, the app opens the newest good copy and says so.
 - `board-damaged-….json` is a damaged file that the app found and put aside. It never deletes one.
 - To go back to an older copy yourself, close the app and put the copy in the place of `board.json`.
-- The file has a format version. An older app does not open or change a file from a newer one.
+- The choice between the light and the dark look is in a file of its own, `settings.json`.
+- The file `board.json` has a format version. An older app does not open or change a file from a newer one.
 
 Set `POSTIT_CANVAS_DATA_DIR` to use another folder, for example to try something out without touching your notes.
 
