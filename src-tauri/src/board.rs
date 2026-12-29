@@ -13,6 +13,7 @@ pub const FORMAT_VERSION: u32 = 1;
 pub struct BoardFile {
     pub version: u32,
     pub notes: Vec<Note>,
+    pub deleted: Vec<DeletedNote>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -26,6 +27,13 @@ pub struct Note {
     pub tags: Vec<String>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedNote {
+    pub note: Note,
+    pub deleted_at: i64,
 }
 
 #[derive(Debug, PartialEq)]
@@ -56,7 +64,12 @@ pub fn read(bytes: &[u8]) -> Content {
 
 fn has_unique_ids(board: &BoardFile) -> bool {
     let mut seen = HashSet::new();
-    board.notes.iter().all(|note| seen.insert(&note.id))
+    let deleted = board.deleted.iter().map(|entry| &entry.note);
+    board
+        .notes
+        .iter()
+        .chain(deleted)
+        .all(|note| seen.insert(&note.id))
 }
 
 #[cfg(test)]
@@ -77,6 +90,7 @@ pub mod tests {
         BoardFile {
             version: FORMAT_VERSION,
             notes: notes.collect(),
+            deleted: vec![],
         }
     }
 
@@ -88,6 +102,32 @@ pub mod tests {
     fn a_written_board_reads_back_the_same() {
         let board = board(&["a", "b"]);
         assert_eq!(read(&json(&board)), Content::Good(board));
+    }
+
+    /// The page has a test with the same file, so both sides agree on the format.
+    #[test]
+    fn the_sample_file_goes_through_the_app_unchanged() {
+        let text = include_str!("../../src/storage/sample-board.json");
+        let Content::Good(board) = read(text.as_bytes()) else {
+            panic!("the sample is not a good board");
+        };
+        let sample: serde_json::Value = serde_json::from_str(text).unwrap();
+        // JSON makes no difference between 40 and 40.0, but these values do.
+        let written = as_floats(serde_json::to_value(board).unwrap());
+        assert_eq!(written, as_floats(sample));
+    }
+
+    fn as_floats(value: serde_json::Value) -> serde_json::Value {
+        use serde_json::Value;
+        match value {
+            Value::Number(number) => Value::from(number.as_f64()),
+            Value::Array(items) => items.into_iter().map(as_floats).collect(),
+            Value::Object(fields) => fields
+                .into_iter()
+                .map(|(key, value)| (key, as_floats(value)))
+                .collect(),
+            other => other,
+        }
     }
 
     #[test]
@@ -105,8 +145,8 @@ pub mod tests {
             "[]",
             "{}",
             r#"{"version":1}"#,
-            r#"{"version":0,"notes":[]}"#,
-            r#"{"version":1,"notes":[{"id":"a"}]}"#,
+            r#"{"version":0,"notes":[],"deleted":[]}"#,
+            r#"{"version":1,"notes":[{"id":"a"}],"deleted":[]}"#,
         ] {
             assert_eq!(read(text.as_bytes()), Content::Damaged, "{text}");
         }
@@ -117,6 +157,13 @@ pub mod tests {
     fn two_notes_with_one_id_are_damaged() {
         let mut board = board(&["a", "b"]);
         board.notes[1].id = board.notes[0].id.clone();
+        assert_eq!(read(&json(&board)), Content::Damaged);
+
+        let note = board.notes.pop().unwrap();
+        board.deleted.push(DeletedNote {
+            note,
+            deleted_at: 3,
+        });
         assert_eq!(read(&json(&board)), Content::Damaged);
     }
 

@@ -6,6 +6,8 @@ import { CloseQuestion } from "./ui/CloseQuestion";
 import { Help } from "./ui/Help";
 import { Messages } from "./ui/Messages";
 import { SelectionBar } from "./ui/SelectionBar";
+import { Sidebar } from "./ui/Sidebar";
+import { Toast } from "./ui/Toast";
 import { Toolbar } from "./ui/Toolbar";
 import { useShortcuts } from "./ui/useShortcuts";
 
@@ -27,8 +29,12 @@ function Desk() {
       <Toolbar />
       <Messages />
       <div className="workspace">
-        <Canvas />
-        <SelectionBar />
+        <Sidebar />
+        <div className="stage">
+          <Canvas />
+          <SelectionBar />
+          <Toast />
+        </div>
       </div>
       <Help />
       <CloseQuestion />

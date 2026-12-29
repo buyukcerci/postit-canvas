@@ -5,7 +5,7 @@ import {
   useReactFlow,
   type OnNodesChange,
 } from "@xyflow/react";
-import { useCallback, useMemo, useState, type MouseEvent } from "react";
+import { useCallback, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { Point } from "../board/types";
 import { addNote, moveTo, select, startEditing, useApp } from "../state/store";
 import { NoteNode } from "./NoteNode";
@@ -26,6 +26,7 @@ export function Canvas() {
   const selection = useApp((state) => state.selection);
   const editing = useApp((state) => state.editing);
   const [dragged, setDragged] = useState(noDrag);
+  const isDragging = useRef(false);
   const [buildNodes] = useState(createNodeBuilder);
   const [defaultViewport] = useState(loadViewport);
   const { screenToFlowPosition } = useReactFlow();
@@ -52,9 +53,12 @@ export function Canvas() {
     if (selected) select(selected);
     if (positions.size === 0) return;
     if (dragging) {
+      isDragging.current = true;
       setDragged(positions);
     } else {
-      moveTo(positions);
+      // Without a drag before it, this is a move with the arrow keys.
+      moveTo(positions, isDragging.current ? "mouse" : "keyboard");
+      isDragging.current = false;
       setDragged(noDrag);
     }
   }, []);

@@ -1,5 +1,15 @@
 import { describe, expect, test } from "vitest";
-import { createNote, deleteNotes, editNote, moveNotes, putNote } from "./board";
+import {
+  createNote,
+  DAYS_IN_RECENTLY_DELETED,
+  daysLeft,
+  deleteNotes,
+  dropExpired,
+  editNote,
+  moveNotes,
+  putNote,
+  restoreNote,
+} from "./board";
 import { findFreeSpot, NOTE_HEIGHT, NOTE_WIDTH, noteRect, overlaps } from "./geometry";
 import { addTags, searchKey, tagKey } from "./text";
 import { emptyBoard } from "./types";
@@ -14,7 +24,7 @@ describe("notes", () => {
     expect(editNote(board, "a", { title: "" }, 2)).toBe(board);
     expect(editNote(board, "missing", { title: "x" }, 2)).toBe(board);
     expect(moveNotes(board, new Map([["a", { x: 0, y: 0 }]]))).toBe(board);
-    expect(deleteNotes(board, ["missing"])).toBe(board);
+    expect(deleteNotes(board, ["missing"], 2)).toBe(board);
   });
 
   test("an operation leaves the old board and the other notes alone", () => {
@@ -22,6 +32,27 @@ describe("notes", () => {
     expect(next.notes.a).toMatchObject({ title: "New", createdAt: 1, updatedAt: 5 });
     expect(board.notes.a!.title).toBe("");
     expect(next.notes.b).toBe(board.notes.b);
+  });
+});
+
+describe("recently deleted", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const deleted = deleteNotes(board, ["a"], DAY);
+
+  test("a deleted note moves to the list and comes back as it was", () => {
+    expect(Object.keys(deleted.notes)).toEqual(["b"]);
+    expect(deleted.deleted.a).toEqual({ note: board.notes.a, deletedAt: DAY });
+    const restored = restoreNote(deleted, "a");
+    expect(restored.notes.a).toBe(board.notes.a);
+    expect(restored.deleted).toEqual({});
+  });
+
+  test("a note disappears after 30 days, not earlier", () => {
+    const end = DAY + DAYS_IN_RECENTLY_DELETED * DAY;
+    expect(daysLeft(DAY, DAY)).toBe(30);
+    expect(daysLeft(DAY, end - 1)).toBe(1);
+    expect(dropExpired(deleted, end - 1)).toBe(deleted);
+    expect(dropExpired(deleted, end).deleted).toEqual({});
   });
 });
 

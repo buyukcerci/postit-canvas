@@ -18,12 +18,20 @@ export interface Note extends Point {
   updatedAt: number;
 }
 
+/** A note in the "Recently deleted" list. */
+export interface DeletedNote {
+  note: Note;
+  deletedAt: number;
+}
+
 /**
  * Everything the user has made. A board is never changed in place: every
  * operation in board.ts returns a new one that shares the untouched parts.
  */
 export interface Board {
   notes: Readonly<Record<string, Note>>;
+  /** By the id of the note. A note is either here or in `notes`. */
+  deleted: Readonly<Record<string, DeletedNote>>;
 }
 
-export const emptyBoard: Board = { notes: {} };
+export const emptyBoard: Board = { notes: {}, deleted: {} };

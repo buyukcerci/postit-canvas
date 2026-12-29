@@ -1,5 +1,5 @@
 import { useCanvasView } from "../canvas/useCanvasView";
-import { addNote, useApp } from "../state/store";
+import { addNote, redo, undo, useApp } from "../state/store";
 import { openHelp } from "./Help";
 
 export function Toolbar() {
@@ -13,6 +13,8 @@ export function Toolbar() {
       >
         + New note
       </button>
+      <TravelButton name="Undo" keys="Ctrl+Z" step="past" onClick={undo} />
+      <TravelButton name="Redo" keys="Ctrl+Y" step="future" onClick={redo} />
       <span className="spacer" />
       <SaveState />
       <button className="button" title="Show everything (Ctrl+0)" onClick={view.showAll}>
@@ -22,6 +24,25 @@ export function Toolbar() {
         ?
       </button>
     </header>
+  );
+}
+
+function TravelButton(props: {
+  name: string;
+  keys: string;
+  step: "past" | "future";
+  onClick: () => void;
+}) {
+  const action = useApp((state) => state[props.step].at(-1)?.action);
+  return (
+    <button
+      className="button"
+      disabled={!action}
+      title={action ? `${props.name}: ${action} (${props.keys})` : `Nothing to ${props.name.toLowerCase()}`}
+      onClick={props.onClick}
+    >
+      {props.name}
+    </button>
   );
 }
 

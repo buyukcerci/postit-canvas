@@ -1,4 +1,4 @@
-import { useApp } from "../state/store";
+import { expireDeleted, useApp } from "../state/store";
 import { emptyBoard } from "../board/types";
 import { createAutosave, type Autosave } from "./autosave";
 import { tauriBackend, type Backend } from "./backend";
@@ -9,6 +9,7 @@ const CLOSE_PATIENCE_MS = 5000;
 
 let backend: Backend = tauriBackend;
 let autosave: Autosave | null = null;
+let expiry: ReturnType<typeof setInterval> | undefined;
 let stopWatching = () => {};
 
 /** Opens the notes file and keeps it up to date from then on. */
@@ -32,7 +33,7 @@ export async function load(): Promise<void> {
   }
 
   const board = loaded.board ? fromFile(loaded.board) : emptyBoard;
-  useApp.setState({ board, phase: { status: "ready" }, notice: loaded.notice });
+  useApp.setState({ board, past: [], future: [], phase: { status: "ready" }, notice: loaded.notice });
 
   const saver = createAutosave({
     read: () => useApp.getState().board,
@@ -44,9 +45,13 @@ export async function load(): Promise<void> {
     if (state.board !== before.board) saver.changed();
   });
 
+  expireDeleted();
+  clearInterval(expiry);
+  expiry = setInterval(expireDeleted, 60 * 60 * 1000);
+
   if (loaded.notice?.kind === "restored") {
     // The restored notes are so far only in the old copy. A new object counts as a change.
-    useApp.setState({ board: { ...board } });
+    useApp.setState((state) => ({ board: { ...state.board } }));
   }
 }
 

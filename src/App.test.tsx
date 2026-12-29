@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { App } from "./App";
+import { emptyBoard } from "./board/types";
 import { useApp } from "./state/store";
 import { drag } from "./test/drag";
 
@@ -76,10 +77,28 @@ test("a note can be dragged", () => {
   expect(moved.y - y).toBeCloseTo(50, 0);
 });
 
+test("a deleted note can be taken back with Ctrl+Z or from Recently deleted", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.keyboard("n");
+  await user.keyboard("Precious{Escape}{Delete}");
+  expect(notes()).toEqual([]);
+
+  await user.keyboard("{Control>}z{/Control}");
+  expect(notes()).toMatchObject([{ title: "Precious" }]);
+  await user.keyboard("{Control>}y{/Control}");
+  expect(notes()).toEqual([]);
+
+  await user.click(screen.getByText("Recently deleted"));
+  await user.click(screen.getByRole("button", { name: "Restore Precious" }));
+  expect(notes()).toMatchObject([{ title: "Precious" }]);
+});
+
 test("note text is shown as plain text, never as HTML", () => {
   const markup = '<img src=x onerror="window.hacked = true"><b>bold</b>';
   useApp.setState({
     board: {
+      ...emptyBoard,
       notes: {
         a: { id: "a", x: 0, y: 0, title: markup, body: markup, tags: [markup], createdAt: 0, updatedAt: 0 },
       },

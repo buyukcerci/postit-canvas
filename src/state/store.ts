@@ -2,9 +2,11 @@ import { create } from "zustand";
 import {
   createNote,
   deleteNotes,
+  dropExpired,
   editNote,
   moveNotes,
   putNote,
+  restoreNote,
   type NoteText,
 } from "../board/board";
 import { findFreeSpot, NOTE_HEIGHT, NOTE_WIDTH, noteRect } from "../board/geometry";
@@ -14,8 +16,25 @@ import type { Loaded, Notice } from "../storage/backend";
 
 export type EditField = "title" | "body" | "tags";
 
+/** A board to go back to, and what was done after it. */
+interface Step {
+  board: Board;
+  action: string;
+}
+
+export interface Toast {
+  text: string;
+  /** Offers to take the last step back. */
+  canUndo: boolean;
+}
+
 export interface AppState {
   board: Board;
+  /** Older boards, the latest last. They share everything that did not change. */
+  past: readonly Step[];
+  /** Boards that were taken back, the next one to redo last. */
+  future: readonly Step[];
+  toast: Toast | null;
   /** Ids of everything that is selected on the canvas. */
   selection: ReadonlySet<string>;
   editing: { id: string; field: EditField } | null;
@@ -29,6 +48,9 @@ export interface AppState {
 
 export const initialState: AppState = {
   board: emptyBoard,
+  past: [],
+  future: [],
+  toast: null,
   selection: new Set(),
   editing: null,
   phase: { status: "loading" },
@@ -42,13 +64,70 @@ export const useApp = create<AppState>()(() => initialState);
 const get = useApp.getState;
 const set = useApp.setState;
 
-/** The only way to change the board. */
-function commit(change: (board: Board) => Board): boolean {
-  const { board } = get();
+const MAX_STEPS = 200;
+/** Changes of one kind, such as typing in a note, are one step until there is a pause this long. */
+const STEP_PAUSE_MS = 2000;
+let lastChange = { kind: "", at: 0 };
+
+interface CommitOptions {
+  /** Shown to the user as "Undo: ...". */
+  action: string;
+  /** Joins the change with the step before it when that has the same kind. */
+  joinAs?: string;
+}
+
+/** The only way for a user action to change the board. It makes the step for undo. */
+function commit({ action, joinAs = "" }: CommitOptions, change: (board: Board) => Board): boolean {
+  const { board, past } = get();
   const next = change(board);
   if (next === board) return false;
-  set({ board: next, ...withoutMissing(next) });
+
+  const now = Date.now();
+  const joins =
+    joinAs !== "" && lastChange.kind === joinAs && now - lastChange.at < STEP_PAUSE_MS;
+  lastChange = { kind: joinAs, at: now };
+  set({
+    board: next,
+    past: joins ? past : [...past, { board, action }].slice(-MAX_STEPS),
+    future: [],
+    toast: null,
+    ...withoutMissing(next),
+  });
   return true;
+}
+
+export function undo(): void {
+  travel("past", "future");
+}
+
+export function redo(): void {
+  travel("future", "past");
+}
+
+function travel(from: "past" | "future", to: "past" | "future"): void {
+  const state = get();
+  const step = state[from].at(-1);
+  if (!step) return;
+  lastChange = { kind: "", at: 0 };
+  const board = dropExpired(step.board, Date.now());
+  set({
+    board,
+    [from]: state[from].slice(0, -1),
+    [to]: [...state[to], { board: state.board, action: step.action }],
+    toast: null,
+    ...withoutMissing(board),
+  });
+}
+
+/** Not a user action, so there is no step for it. */
+export function expireDeleted(): void {
+  const { board } = get();
+  const next = dropExpired(board, Date.now());
+  if (next !== board) set({ board: next });
+}
+
+export function hideToast(): void {
+  set({ toast: null });
 }
 
 /** Drops things from the selection and the editor that are no longer on the board. */
@@ -87,22 +166,33 @@ export function addNote(center: Point, options: { avoidOthers?: boolean } = {}):
         Object.values(get().board.notes).map(noteRect),
       )
     : wanted;
-  commit((board) => putNote(board, createNote(id, at, Date.now())));
+  commit({ action: "new note" }, (board) => putNote(board, createNote(id, at, Date.now())));
   startEditing(id);
   return id;
 }
 
 export function writeNote(id: string, text: Partial<NoteText>): void {
-  commit((board) => editNote(board, id, text, Date.now()));
+  commit({ action: "edit note", joinAs: `edit ${id}` }, (board) =>
+    editNote(board, id, text, Date.now()),
+  );
 }
 
-export function moveTo(positions: ReadonlyMap<string, Point>): void {
-  commit((board) => moveNotes(board, positions));
+export function moveTo(positions: ReadonlyMap<string, Point>, by: "mouse" | "keyboard"): void {
+  const joinAs = by === "keyboard" ? "arrow keys" : undefined;
+  commit({ action: "move", joinAs }, (board) => moveNotes(board, positions));
 }
 
 export function deleteSelection(): void {
-  const { selection } = get();
-  commit((board) => deleteNotes(board, selection));
+  const ids = selectedNoteIds(get());
+  if (ids.length === 0) return;
+  commit({ action: "delete" }, (board) => deleteNotes(board, ids, Date.now()));
+  const text = ids.length === 1 ? "Note deleted" : `${ids.length} notes deleted`;
+  set({ toast: { text, canUndo: true } });
+}
+
+export function restore(id: string): void {
+  commit({ action: "restore note" }, (board) => restoreNote(board, id));
+  select([id]);
 }
 
 export function selectedNoteIds(state: Pick<AppState, "board" | "selection">): string[] {

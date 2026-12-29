@@ -27,7 +27,7 @@ async function drag(page, from, to) {
 
 check("notes can be made, dragged, looked around and deleted", async ({ open }) => {
   const { page } = await open();
-  await addNoteAt(page, 300, 300, "Groceries\nMilk\nEggs");
+  await addNoteAt(page, 450, 300, "Groceries\nMilk\nEggs");
   await addNoteAt(page, 700, 300, "Second");
 
   const before = await note(page, "Second").boundingBox();
@@ -37,7 +37,7 @@ check("notes can be made, dragged, looked around and deleted", async ({ open }) 
 
   // Dragging the canvas moves both notes on the screen.
   const still = await note(page, "Groceries").boundingBox();
-  await drag(page, { x: 200, y: 600 }, { x: 260, y: 640 });
+  await drag(page, { x: 400, y: 600 }, { x: 460, y: 640 });
   const panned = await note(page, "Groceries").boundingBox();
   assert.ok(Math.abs(panned.x - still.x - 60) < 3 && Math.abs(panned.y - still.y - 40) < 3);
 
@@ -49,6 +49,23 @@ check("notes can be made, dragged, looked around and deleted", async ({ open }) 
   await note(page, "Second").click();
   await page.keyboard.press("Delete");
   assert.equal(await page.locator(".note").count(), 1);
+});
+
+check("undo, redo and Recently deleted work", async ({ open }) => {
+  const first = await open();
+  await addNoteAt(first.page, 600, 300, "Come back");
+  await first.page.keyboard.press("Delete");
+  await first.page.keyboard.press("Control+z");
+  await note(first.page, "Come back").waitFor();
+  await first.page.keyboard.press("Control+y");
+  assert.equal(await first.page.locator(".note").count(), 0);
+  await first.close();
+
+  const { page } = await open();
+  await page.getByText("Recently deleted").click();
+  assert.match(await page.locator(".recently-deleted").innerText(), /30 days left/);
+  await page.getByRole("button", { name: "Restore Come back" }).click();
+  await note(page, "Come back").waitFor();
 });
 
 check("an edit survives closing the window right after the last key", async ({ open }) => {
@@ -63,7 +80,7 @@ check("an edit survives closing the window right after the last key", async ({ o
 
 check("saved notes survive a crash", async ({ open, dataDir }) => {
   const first = await open();
-  await addNoteAt(first.page, 300, 300, "Before the crash");
+  await addNoteAt(first.page, 450, 300, "Before the crash");
   await first.page.getByText("Saved", { exact: true }).waitFor();
   await first.kill();
   JSON.parse(readFileSync(join(dataDir, "board.json"), "utf8"));
@@ -75,7 +92,7 @@ check("saved notes survive a crash", async ({ open, dataDir }) => {
 
 check("a damaged file is reported, kept and replaced by the good copy", async ({ open, dataDir }) => {
   const first = await open();
-  await addNoteAt(first.page, 300, 300, "Old copy");
+  await addNoteAt(first.page, 450, 300, "Old copy");
   await first.page.getByText("Saved", { exact: true }).waitFor();
   await addNoteAt(first.page, 700, 300, "Newer");
   await first.close();
@@ -92,7 +109,7 @@ check("a failed save is shown and stops the window from closing", async ({ open,
   const { page, askToClose } = await open();
   // A folder where the temporary file goes makes every save fail.
   mkdirSync(join(dataDir, "board.json.unfinished"));
-  await addNoteAt(page, 300, 300, "Not on the disk yet");
+  await addNoteAt(page, 450, 300, "Not on the disk yet");
   await page.getByText("Your latest changes are not saved.").waitFor();
   askToClose();
   await page.getByRole("dialog", { name: "Changes are not saved" }).waitFor();

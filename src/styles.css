@@ -421,3 +421,110 @@ dialog::backdrop {
 .cannot-open .button {
   margin-top: 20px;
 }
+
+/* Toast */
+
+.toast-place {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  z-index: 10;
+  transform: translateX(-50%);
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 8px 7px 16px;
+  border-radius: 10px;
+  background: #3a3731;
+  color: #fff;
+  box-shadow: var(--shadow);
+}
+
+.toast .button {
+  border-color: transparent;
+  background: rgb(255 255 255 / 16%);
+}
+
+.toast .button:hover {
+  background: rgb(255 255 255 / 28%);
+}
+
+/* Sidebar */
+
+.stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar {
+  display: flex;
+  flex: 0 0 250px;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.section summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.section-hint {
+  margin: 6px 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+
+.count {
+  margin-left: 4px;
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.rows {
+  max-height: 240px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+}
+
+.row-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-text small {
+  display: block;
+  color: var(--ink-soft);
+}
+
+.button.is-small {
+  min-height: 24px;
+  padding: 1px 9px;
+  font-size: 12.5px;
+}

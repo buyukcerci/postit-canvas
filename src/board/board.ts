@@ -29,13 +29,40 @@ export function moveNotes(board: Board, positions: ReadonlyMap<string, Point>): 
   return moved ? { ...board, notes } : board;
 }
 
-export function deleteNotes(board: Board, ids: Iterable<string>): Board {
+export const DAYS_IN_RECENTLY_DELETED = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function deleteNotes(board: Board, ids: Iterable<string>, now: number): Board {
   const notes = { ...board.notes };
-  let deleted = false;
+  const deleted = { ...board.deleted };
+  let changed = false;
   for (const id of ids) {
-    if (!notes[id]) continue;
+    const note = notes[id];
+    if (!note) continue;
     delete notes[id];
-    deleted = true;
+    deleted[id] = { note, deletedAt: now };
+    changed = true;
   }
-  return deleted ? { ...board, notes } : board;
+  return changed ? { ...board, notes, deleted } : board;
+}
+
+export function restoreNote(board: Board, id: string): Board {
+  const entry = board.deleted[id];
+  if (!entry) return board;
+  const { [id]: _restored, ...deleted } = board.deleted;
+  return { ...putNote(board, entry.note), deleted };
+}
+
+/** Whole days until the note disappears from the list, at least 1 while it is there. */
+export function daysLeft(deletedAt: number, now: number): number {
+  return Math.ceil(DAYS_IN_RECENTLY_DELETED - (now - deletedAt) / DAY_MS);
+}
+
+/** Lets go of the notes whose time in "Recently deleted" is over. */
+export function dropExpired(board: Board, now: number): Board {
+  const kept = Object.entries(board.deleted).filter(
+    ([, { deletedAt }]) => daysLeft(deletedAt, now) > 0,
+  );
+  if (kept.length === Object.keys(board.deleted).length) return board;
+  return { ...board, deleted: Object.fromEntries(kept) };
 }

@@ -3,9 +3,11 @@ import { useCanvasView } from "../canvas/useCanvasView";
 import {
   addNote,
   deleteSelection,
+  redo,
   select,
   selectedNoteIds,
   startEditing,
+  undo,
   useApp,
 } from "../state/store";
 import { openHelp } from "./Help";
@@ -16,6 +18,8 @@ export const shortcuts: [keys: string, action: string][] = [
   ["Enter", "Write in the selected note"],
   ["Esc", "Finish writing, or select nothing"],
   ["Delete", "Delete what is selected"],
+  ["Ctrl + Z", "Undo"],
+  ["Ctrl + Y", "Redo"],
   ["Arrow keys", "Move the selected notes"],
   ["Ctrl + A", "Select all notes"],
   ["Ctrl + 0", "Show everything"],
@@ -58,7 +62,10 @@ export function useShortcuts(): void {
         if (key === "0") return view.showAll;
         if (key === "+" || key === "=") return view.zoomIn;
         if (key === "-") return view.zoomOut;
+        // Inside a text field these keys belong to the field.
         if (typing) return;
+        if (key === "z") return event.shiftKey ? redo : undo;
+        if (key === "y") return redo;
         if (key === "a") return () => select(Object.keys(useApp.getState().board.notes));
         return;
       }
