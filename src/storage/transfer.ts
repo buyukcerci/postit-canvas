@@ -1,4 +1,4 @@
-import { replaceBoard, useApp, type TransferResult } from "../state/store";
+import { addImported, replaceBoard, useApp, type TransferResult } from "../state/store";
 import type { ChosenImport } from "./backend";
 import { fromImport, toFile } from "./boardFile";
 import { backend } from "./session";
@@ -57,23 +57,25 @@ export function cancelImport(): void {
 
 /**
  * Brings the notes of the chosen file onto the canvas. Before that the present
- * notes are kept as a copy; without it nothing changes. True when it is done.
+ * notes are kept as a copy; without it nothing changes. Gives the ids of the notes
+ * that have come in, or null when the import did not happen.
  */
-export async function importNotes(): Promise<boolean> {
+export async function importNotes(how: "add" | "replace"): Promise<string[] | null> {
   const { pendingImport, isTransferring, board } = useApp.getState();
-  if (!pendingImport || isTransferring) return false;
+  if (!pendingImport || isTransferring) return null;
   useApp.setState({ isTransferring: true, importProblem: null });
   try {
     await backend.keepCopy(toFile(board));
   } catch (error) {
     useApp.setState({ importProblem: String(error) });
-    return false;
+    return null;
   } finally {
     useApp.setState({ isTransferring: false });
   }
   // The user can still cancel while the copy is being written.
-  if (useApp.getState().pendingImport !== pendingImport) return false;
+  if (useApp.getState().pendingImport !== pendingImport) return null;
   cancelImport();
+  if (how === "add") return addImported(pendingImport.board);
   replaceBoard(pendingImport.board);
-  return true;
+  return Object.keys(pendingImport.board.notes);
 }

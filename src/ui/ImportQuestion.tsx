@@ -23,10 +23,10 @@ export function ImportQuestion() {
     }
   }, [open]);
 
-  const replace = async () => {
-    if (!(await importNotes())) return;
+  const bringIn = async (how: "add" | "replace") => {
+    const ids = await importNotes(how);
     const { board } = useApp.getState();
-    const box = visibleBox(board, Object.values(board.notes));
+    const box = visibleBox(board, (ids ?? []).map((id) => board.notes[id]!));
     if (box) view.showBox(box);
   };
 
@@ -39,6 +39,10 @@ export function ImportQuestion() {
             <strong className="file-name">{file.name}</strong> has{" "}
             {countNotes(Object.keys(file.board.notes).length)}
             {file.savedAt !== null && <>, saved on {new Date(file.savedAt).toLocaleString()}</>}.
+          </p>
+          <p>
+            <strong>Add</strong> keeps everything on the canvas and brings in what is missing. Notes
+            that are the same already are skipped.
           </p>
           <p>
             <strong>Replace</strong> puts them in the place of everything that you have now, also in
@@ -54,10 +58,22 @@ export function ImportQuestion() {
             </p>
           )}
           <div className="answers">
-            <button className="button is-danger" disabled={busy} onClick={() => void replace()}>
+            <button
+              className="button is-primary"
+              autoFocus
+              disabled={busy}
+              onClick={() => void bringIn("add")}
+            >
+              Add
+            </button>
+            <button
+              className="button is-danger"
+              disabled={busy}
+              onClick={() => void bringIn("replace")}
+            >
               Replace
             </button>
-            <button className="button" autoFocus onClick={cancelImport}>
+            <button className="button" onClick={cancelImport}>
               Cancel
             </button>
           </div>

@@ -30,6 +30,7 @@ import {
   takenRects,
   visibleEnd,
 } from "../board/groups";
+import { addBoard } from "../board/merge";
 import { emptyBoard, type Board, type Group, type Point, type Side } from "../board/types";
 import type { SaveStatus } from "../storage/autosave";
 import type { Loaded, Notice, Settings } from "../storage/backend";
@@ -391,6 +392,21 @@ export function replaceBoard(imported: Board): void {
   commit({ action: "import" }, () => dropExpired({ ...imported }, Date.now()));
   const text = `Your notes are replaced with ${countNotes(Object.keys(imported.notes).length)} from the file`;
   set({ toast: { text, canUndo: true } });
+}
+
+/** Adds what is in the board of a file and not here, and selects the added notes. Returns their ids. */
+export function addImported(imported: Board): string[] {
+  const merge = addBoard(get().board, imported, () => crypto.randomUUID(), Date.now());
+  const changed = commit({ action: "import" }, () => merge.board);
+  if (merge.added.length > 0) select(merge.added);
+
+  let text = `${countNotes(merge.added.length)} added, ${merge.present} already there.`;
+  if (merge.added.length === 0 && merge.arrows > 0) {
+    text += ` ${merge.arrows === 1 ? "1 arrow" : `${merge.arrows} arrows`} added.`;
+  }
+  if (merge.deleted > 0) text += ` ${countNotes(merge.deleted)} added to Recently deleted.`;
+  set({ toast: { text, canUndo: changed } });
+  return merge.added;
 }
 
 export function countNotes(count: number): string {

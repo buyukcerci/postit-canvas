@@ -63,7 +63,7 @@ export function groupFrames(board: Board, moved?: ReadonlyMap<string, Point>): M
 }
 
 /** The frame for notes that take up this much. */
-function framed({ x, y, width, height }: Rect): Rect {
+export function framed({ x, y, width, height }: Rect): Rect {
   return {
     x: x - FRAME_PADDING,
     y: y - FRAME_HEADER,

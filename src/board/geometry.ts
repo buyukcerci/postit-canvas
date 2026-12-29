@@ -92,23 +92,14 @@ export function spaceBetween(a: Rect, b: Rect): number {
   return Math.max(...sides.map((side) => distanceFrom(a, side, b)));
 }
 
-/** The free place for `size` that is closest to `wanted`, looking in growing rings around it. */
-export function findFreeSpot(
-  size: { width: number; height: number },
+/** Of the places on a grid around `wanted` the closest one that is free, looking in growing rings. */
+export function nearestPlace(
   wanted: Point,
-  taken: Rect[],
-): Point {
-  const isFree = (at: Point) => {
-    const padded = {
-      x: at.x - GAP / 2,
-      y: at.y - GAP / 2,
-      width: size.width + GAP,
-      height: size.height + GAP,
-    };
-    return !taken.some((rect) => overlaps(rect, padded));
-  };
+  rings: number,
+  isFree: (at: Point) => boolean,
+): Point | undefined {
   const step = (NOTE_WIDTH + GAP) / 2;
-  for (let ring = 0; ring < 200; ring++) {
+  for (let ring = 0; ring < rings; ring++) {
     const candidates: Point[] = [];
     for (let i = -ring; i <= ring; i++) {
       for (let j = -ring; j <= ring; j++) {
@@ -123,5 +114,23 @@ export function findFreeSpot(
     const free = candidates.find(isFree);
     if (free) return free;
   }
-  return wanted;
+  return undefined;
+}
+
+/** The box with some space on every side. */
+export function padded({ x, y, width, height }: Rect, space: number): Rect {
+  return { x: x - space, y: y - space, width: width + 2 * space, height: height + 2 * space };
+}
+
+/** The free place for `size` that is closest to `wanted`. */
+export function findFreeSpot(
+  size: { width: number; height: number },
+  wanted: Point,
+  taken: Rect[],
+): Point {
+  const isFree = ({ x, y }: Point) => {
+    const box = padded({ x, y, width: size.width, height: size.height }, GAP / 2);
+    return !taken.some((rect) => overlaps(rect, box));
+  };
+  return nearestPlace(wanted, 200, isFree) ?? wanted;
 }

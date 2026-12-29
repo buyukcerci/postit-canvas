@@ -81,7 +81,7 @@ const SAVED_AT = Date.UTC(2026, 11, 1, 8, 15);
 const other: BoardFile = {
   version: 2,
   notes: ["x", "y"].map((id, index) => ({
-    ...{ id, x: 5000 + index * 300, y: 9000, title: `Imported ${id}`, body: "", tags: ["new"] },
+    ...{ id, x: 5000 + index * 300, y: 2000, title: `Imported ${id}`, body: "", tags: ["new"] },
     ...{ groupId: "plans", createdAt: 1, updatedAt: 1 },
   })),
   groups: [{ id: "plans", name: "Other plans", collapsed: false }],
@@ -232,4 +232,53 @@ test("when the notes could not be opened there is no way to import", async () =>
   render(<App />);
   await act(() => openBoard(backend));
   expect(screen.queryByRole("button", { name: /Settings|Import/, hidden: true })).toBeNull();
+});
+
+test("Add keeps the canvas, selects what is new and says how much that is", async () => {
+  const app = await start();
+  const before = useApp.getState().board;
+  const file = toFile(before);
+  const changed = file.notes.map((note) => (note.id === "note-2" ? { ...note, body: "older text" } : note));
+  await choose(app, ready({ ...file, notes: [...changed, ...other.notes], groups: [...file.groups, ...other.groups] }));
+  await app.user.click(screen.getByRole("button", { name: "Add" }));
+
+  const { board, selection, past } = useApp.getState();
+  expect(app.backend.copies).toEqual([file]);
+  expect(board.notes).toMatchObject(before.notes);
+  expect(selection.size).toBe(3);
+  expect(Object.values(board.notes).filter((note) => note.body === "older text")).toHaveLength(1);
+  const toast = () => screen.getByRole("status", { name: "Last action" }).textContent;
+  expect(toast()).toContain("3 notes added, 1 already there.");
+  await vi.waitFor(() => expect(screen.getByRole("heading", { name: "Imported x" })).toBeTruthy());
+
+  // The same file again adds nothing, so there is no step to undo.
+  await app.user.click(screen.getByRole("button", { name: "Settings" }));
+  await app.user.click(screen.getByRole("button", { name: "Import" }));
+  await app.user.click(screen.getByRole("button", { name: "Add" }));
+  expect(toast()).toBe("0 notes added, 4 already there.");
+  expect(useApp.getState()).toMatchObject({ board, past });
+
+  act(undo);
+  expect(useApp.getState().board).toEqual(before);
+});
+
+test("notes added to a collapsed group can be seen", async () => {
+  const app = await start();
+  const file = toFile(useApp.getState().board);
+  const late = { ...file.notes[0]!, id: "late", title: "Late", x: 200 };
+  await choose(app, ready({ ...file, notes: [...file.notes, late] }));
+  await app.user.click(screen.getByRole("button", { name: "Add" }));
+  expect(useApp.getState().board.groups["group-1"]!.collapsed).toBe(false);
+  expect([...useApp.getState().selection]).toEqual(["late"]);
+  await vi.waitFor(() => expect(screen.getByRole("heading", { name: "Late" })).toBeTruthy());
+});
+
+test("Add does nothing either without a copy", async () => {
+  const app = await start();
+  const { board } = useApp.getState();
+  await choose(app, ready(other));
+  app.backend.copyProblem = "the disk is full";
+  await app.user.click(screen.getByRole("button", { name: "Add" }));
+  expect(screen.getByRole("alert").textContent).toContain("the disk is full");
+  expect(useApp.getState().board).toBe(board);
 });

@@ -36,7 +36,12 @@ Set `POSTIT_CANVAS_DATA_DIR` to use another folder, for example to try something
 
 "Export" in the settings saves everything in one zip file at a place of your choice, as a safe copy or for another computer. The zip file holds `board.json` with the notes, groups, arrows, tags and "Recently deleted". The settings are not in it.
 
-"Import" opens such a zip file, or a plain notes file. "Import an older copy" starts in the folder with the copies that the app keeps by itself. The app shows how many notes are in the file and when they were saved, and asks before it changes anything. Replace puts them in the place of everything that is there. The app keeps a copy of the present notes first, and one Undo takes the import back.
+"Import" opens such a zip file, or a plain notes file. "Import an older copy" starts in the folder with the copies that the app keeps by itself. The app shows how many notes are in the file and when they were saved, and asks before it changes anything:
+
+- Add keeps everything on the canvas and brings in what is missing. A note with the same title, text and tags is skipped, and one that was changed comes in as a second note. Nothing is covered: when a place is taken, the added notes move together to a free one.
+- Replace puts them in the place of everything that is there, also in "Recently deleted".
+
+The app keeps a copy of the present notes first, for 30 days, and one Undo takes the import back.
 
 ## Closing the window
 

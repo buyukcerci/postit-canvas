@@ -552,7 +552,21 @@ check("an exported file and an older copy can be imported", async (t) => {
   await note(page, "Only here").waitFor();
   await expectCount(page, ".note", 1);
 
-  // The copy from right before the import. Its name alone is enough in the folder
+  // Adding brings the deleted note back beside the other one, and the second time nothing.
+  const add = async (message) => {
+    await openSettings(page);
+    await button("Import").click();
+    app.windowMessage("choose-file", path);
+    await button("Add").click();
+    await page.getByText(message).waitFor();
+    await expectCount(page, ".note", 2);
+  };
+  await add("1 note added, 0 already there.");
+  await add("0 notes added, 1 already there.");
+  await page.keyboard.press("Control+z");
+  await expectCount(page, ".note", 1);
+
+  // The copy from right before the last import. Its name alone is enough in the folder
   // where the file window starts.
   const copies = readdirSync(join(t.dataDir, "backups"))
     .filter((name) => name.startsWith("before-import-"))
@@ -566,13 +580,14 @@ check("an exported file and an older copy can be imported", async (t) => {
   await question.getByText(copies.at(-1)).waitFor();
   await button("Replace").click();
   await note(page, "Only here").waitFor();
+  await note(page, "In the file").waitFor();
 
   writeFileSync(path, "PK, but not a zip file");
   await openSettings(page);
   await button("Import").click();
   app.windowMessage("choose-file", path);
   await page.getByText("The file is damaged.").waitFor();
-  await expectCount(page, ".note", 1);
+  await expectCount(page, ".note", 2);
 });
 
 check("saved notes survive a crash", async ({ open, dataDir }) => {
