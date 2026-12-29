@@ -11,6 +11,10 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 const messagesScript = fileURLToPath(new URL("window-messages.ps1", import.meta.url));
+const desktopScript = fileURLToPath(new URL("hidden-desktop.ps1", import.meta.url));
+const DESKTOP = "postit-canvas-check";
+// A thread that has a window cannot go to another desktop, and without -MTA PowerShell may make one.
+const scriptArgs = ["-MTA", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"];
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export function findExe(profile) {
@@ -50,13 +54,28 @@ function freePort() {
   });
 }
 
-/** Starts the app while it is already running and returns the exit code of the second start. */
-export function startAgain({ exe, dataDir }) {
-  return new Promise((done, fail) => {
-    const env = { ...process.env, POSTIT_CANVAS_DATA_DIR: dataDir };
+/** Starts the program, with `hidden` on a desktop that nobody sees. See hidden-desktop.ps1. */
+function launch(exe, env, hidden) {
+  if (!hidden) {
     const child = spawn(exe, [], { stdio: "ignore", env });
+    return { child, kill: () => child.kill() };
+  }
+  const args = [...scriptArgs, desktopScript, exe, DESKTOP];
+  // Without a console of its own, Ctrl+C would end the script but not the program.
+  const child = spawn("powershell", args, {
+    stdio: ["pipe", "pipe", "inherit"],
+    windowsHide: true,
+    env,
+  });
+  return { child, kill: () => child.stdin.end() };
+}
+
+/** Starts the app while it is already running and returns the exit code of the second start. */
+export function startAgain({ exe, dataDir, hidden = false }) {
+  return new Promise((done, fail) => {
+    const { child, kill } = launch(exe, { ...process.env, POSTIT_CANVAS_DATA_DIR: dataDir }, hidden);
     const timer = setTimeout(() => {
-      child.kill();
+      kill();
       fail(new Error("the second start keeps running"));
     }, 10_000);
     child.once("exit", (code) => {
@@ -66,17 +85,27 @@ export function startAgain({ exe, dataDir }) {
   });
 }
 
-export async function startApp({ exe, dataDir }) {
+/** With `hidden` the app is not on the screen and never takes the focus. */
+export async function startApp({ exe, dataDir, hidden = false }) {
   const port = await freePort();
-  const child = spawn(exe, [], {
-    stdio: "ignore",
-    env: {
-      ...process.env,
-      POSTIT_CANVAS_DATA_DIR: dataDir,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
-    },
-  });
+  const env = {
+    ...process.env,
+    POSTIT_CANVAS_DATA_DIR: dataDir,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+  };
+  if (hidden) {
+    // Otherwise the page may stop drawing, because nobody can see it.
+    env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS +=
+      " --disable-backgrounding-occluded-windows --disable-renderer-backgrounding";
+  }
+  const { child, kill } = launch(exe, env, hidden);
   const exited = new Promise((done) => child.once("exit", done));
+  const pid = hidden
+    ? await new Promise((done, fail) => {
+        child.stdout.once("data", (text) => done(Number(text)));
+        child.once("exit", () => fail(new Error("the app could not be started")));
+      })
+    : child.pid;
 
   let browser;
   for (let attempt = 0; !browser; attempt++) {
@@ -87,7 +116,7 @@ export async function startApp({ exe, dataDir }) {
       });
     } catch (error) {
       if (attempt === 60 || child.exitCode !== null) {
-        child.kill();
+        kill();
         throw error;
       }
       await sleep(250);
@@ -101,20 +130,20 @@ export async function startApp({ exe, dataDir }) {
 
   // The same as a click on the X of the window.
   const askToClose = () =>
-    execFileSync("taskkill", ["/PID", String(child.pid)], { stdio: "ignore" });
+    execFileSync("taskkill", ["/PID", String(pid)], { stdio: "ignore" });
 
   /** See window-messages.ps1. */
   const windowMessage = (action) =>
     execFileSync(
       "powershell",
-      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", messagesScript, String(child.pid), action],
-      { encoding: "utf8" },
+      [...scriptArgs, messagesScript, String(pid), action, ...(hidden ? [DESKTOP] : [])],
+      { encoding: "utf8", windowsHide: true },
     ).trim();
 
   const waitForEnd = async () => {
     const ended = await Promise.race([exited.then(() => true), sleep(10_000).then(() => false)]);
     if (!ended) {
-      child.kill();
+      kill();
       throw new Error("the app did not end within 10 seconds");
     }
   };
@@ -126,7 +155,7 @@ export async function startApp({ exe, dataDir }) {
     waitForEnd,
     askToClose,
     errors,
-    pid: child.pid,
+    pid,
     hasExited: () => child.exitCode !== null || child.signalCode !== null,
     /** Closes the window and waits for the end of the app. */
     async close() {
@@ -135,7 +164,7 @@ export async function startApp({ exe, dataDir }) {
     },
     /** Ends the process at once, like a crash. */
     async kill() {
-      child.kill();
+      kill();
       await exited;
     },
   };

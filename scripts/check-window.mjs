@@ -5,10 +5,18 @@ import { join } from "node:path";
 import { findExe, makeDataDir, removeDataDir, startAgain, startApp } from "./real-app.mjs";
 
 const exe = findExe("debug");
+const hidden = !process.argv.includes("--visible");
 const checks = [];
 const check = (name, run) => checks.push({ name, run });
 
 const note = (page, title) => page.locator(".note", { hasText: title });
+
+/**
+ * Clicks on the tray icon. Windows has the icon only on the desktop of the user,
+ * and the app ignores a click on an icon that is not there, so out of sight
+ * "Open" in its menu has to do. Both show the window in the same way.
+ */
+const clickIcon = (app) => app.windowMessage(hidden ? "choose-open" : "click-icon");
 
 /** The page may need a moment, but then the number has to stay right. */
 async function expectCount(page, selector, count) {
@@ -278,7 +286,7 @@ check("the close button hides the app in the tray, and the tray brings it back",
   await isVisible(false);
   assert.match(readFileSync(join(t.dataDir, "board.json"), "utf8"), /Stays/);
 
-  app.windowMessage("click-icon");
+  clickIcon(app);
   await isVisible(true);
   assert.deepEqual(await note(page, "Stays").boundingBox(), before);
 
@@ -312,8 +320,9 @@ check("a note that was open when the window was closed can be written on", async
   app.askToClose();
   await app.page.waitForTimeout(500);
   assert.equal(app.isVisible(), false);
-  app.windowMessage("click-icon");
+  clickIcon(app);
   await app.page.waitForTimeout(500);
+  assert.equal(app.isVisible(), true);
   await app.page.keyboard.press("Backspace");
   await app.page.keyboard.type(" again");
   assert.equal(await app.page.getByLabel("Title", { exact: true }).inputValue(), "Open again");
@@ -432,12 +441,18 @@ check("a file from a newer version is left alone", async ({ open, dataDir }) => 
   assert.equal(readFileSync(join(dataDir, "board.json"), "utf8"), newer);
 });
 
+console.log(
+  hidden
+    ? "The app runs out of sight. Only a click on the tray icon is not checked this way.\n" +
+        "To check that too, in visible windows: npm run check:window -- --visible"
+    : "The app opens in visible windows and takes the focus.",
+);
 let failed = 0;
 for (const { name, run } of checks) {
   const dataDir = makeDataDir();
   const apps = [];
   const open = async ({ waitFor = ".react-flow__pane" } = {}) => {
-    const app = await startApp({ exe, dataDir });
+    const app = await startApp({ exe, dataDir, hidden });
     apps.push(app);
     await app.page.waitForSelector(waitFor);
     return app;
@@ -445,7 +460,7 @@ for (const { name, run } of checks) {
   try {
     const setSettings = (settings) =>
       writeFileSync(join(dataDir, "settings.json"), JSON.stringify(settings));
-    await run({ open, dataDir, setSettings, startAgain: () => startAgain({ exe, dataDir }) });
+    await run({ open, dataDir, setSettings, startAgain: () => startAgain({ exe, dataDir, hidden }) });
     const errors = apps.flatMap((app) => app.errors);
     assert.deepEqual(errors, [], "the page logged errors");
     console.log(`ok    ${name}`);

@@ -43,6 +43,8 @@ function makeBoard() {
   return { version: 1, notes, groups, arrows, deleted: [] };
 }
 
+// Out of sight Windows does not put the frames on a screen, and the times would mean something else.
+console.log("The app opens in a visible window. Leave the mouse and keyboard alone until it closes.");
 const dataDir = makeDataDir();
 writeFileSync(join(dataDir, "board.json"), JSON.stringify(makeBoard()));
 const started = performance.now();

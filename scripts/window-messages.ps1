@@ -1,7 +1,8 @@
 # Does to the windows of one process what Windows does: clicks on the tray icon
 # and its menu, and the end of the session. A real mouse would need the tray to
 # be in view and would get in the way of the user.
-param([int]$ProcessId, [string]$Action)
+# With -Desktop the process is on that desktop, see hidden-desktop.ps1.
+param([int]$ProcessId, [string]$Action, [string]$Desktop)
 $ErrorActionPreference = "Stop"
 
 Add-Type @"
@@ -18,6 +19,14 @@ public static class Windows {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr OpenDesktop(string name, int flags, bool inherit, uint access);
+    [DllImport("user32.dll")] static extern bool SetThreadDesktop(IntPtr desktop);
+
+    public static bool GoTo(string desktop) {
+        const uint genericAll = 0x10000000;
+        return SetThreadDesktop(OpenDesktop(desktop, 0, false, genericAll));
+    }
 
     public static IntPtr Find(int process, string className, string title) {
         IntPtr found = IntPtr.Zero;
@@ -38,6 +47,9 @@ public static class Windows {
     }
 }
 "@
+
+# Windows and messages are only found and accepted within one desktop.
+if ($Desktop -and -not [Windows]::GoTo($Desktop)) { throw "the desktop $Desktop cannot be used" }
 
 $main = [Windows]::Find($ProcessId, "Tauri Window", "Postit Canvas")
 $tray = [Windows]::Find($ProcessId, "tray_icon_app", $null)

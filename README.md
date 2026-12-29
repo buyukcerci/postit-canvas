@@ -16,8 +16,8 @@ Built with [Tauri 2](https://tauri.app), React and [React Flow](https://reactflo
 | `npm install` | Installs the JavaScript packages, needed once |
 | `npm run tauri dev` | Runs the app and reloads it while you edit |
 | `npm test` | Runs every automated test once: type check, interface tests, Rust tests |
-| `npm run check:window` | Windows only: opens the real app with an empty, temporary notes folder and clicks through it |
-| `npm run measure` | Windows only: measures the time between frames with 1,000 notes in the release app |
+| `npm run check:window` | Windows only: runs the real app out of sight with an empty, temporary notes folder and clicks through it. With `-- --visible` it opens on the screen and a click on the tray icon is checked too |
+| `npm run measure` | Windows only: measures the time between frames with 1,000 notes in the release app, in a visible window |
 | `npm run tauri build` | Builds the release app and its installer, on Windows in `src-tauri/target/release/bundle/nsis` |
 
 ## Where the notes are
