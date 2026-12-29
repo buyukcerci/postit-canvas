@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { App } from "./App";
 import { emptyBoard } from "./board/types";
-import { select, useApp } from "./state/store";
+import { connectNotes, groupSelection, select, useApp } from "./state/store";
 import { drag } from "./test/drag";
 
 const notes = () => Object.values(useApp.getState().board.notes);
@@ -104,6 +104,53 @@ test("two notes are connected, and the arrow can be changed and deleted", async 
   expect(arrows()).toHaveLength(1);
 });
 
+test("notes are grouped, collapsed, dragged as one and ungrouped", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  for (const [title, x] of [["One", 300], ["Two", 600], ["Outside", 1100]] as const) {
+    fireEvent.doubleClick(pane(), { clientX: x, clientY: 300 });
+    await user.keyboard(`${title}{Escape}`);
+  }
+  const [one, two, outside] = notes();
+  act(() => connectNotes(one!.id, outside!.id));
+  act(() => select([one!.id, two!.id]));
+  await user.keyboard("{Control>}g{/Control}Plans{Enter}");
+  const group = Object.values(useApp.getState().board.groups)[0]!;
+  expect(group.name).toBe("Plans");
+  expect(notes().map((note) => note.groupId)).toEqual([group.id, group.id, null]);
+
+  await user.click(screen.getByRole("button", { name: "Collapse Plans" }));
+  expect(screen.queryByText("One")).toBeNull();
+  expect(screen.getByText("Outside")).toBeTruthy();
+  screen.getByText("2 notes");
+  // The arrow is still there and ends at the group now.
+  expect(document.querySelectorAll(".arrow-line")).toHaveLength(1);
+
+  const header = nodeOf(group.id).querySelector(".group-header")!;
+  drag(header, { x: 200, y: 180 }, { x: 205, y: 280 });
+  expect(notes().map((note) => note.y - one!.y)).toEqual([100, 100, 0]);
+
+  await user.click(screen.getByRole("button", { name: "Expand Plans" }));
+  screen.getByText("One");
+  await user.click(screen.getByRole("button", { name: "Delete group" }));
+  expect(notes().map((note) => note.groupId)).toEqual([null, null, null]);
+  await user.keyboard("{Control>}z{/Control}");
+  screen.getByText("Plans");
+});
+
+test("a note joins a group when it is dropped in it", () => {
+  render(<App />);
+  fireEvent.doubleClick(pane(), { clientX: 300, clientY: 300 });
+  act(groupSelection);
+  fireEvent.doubleClick(pane(), { clientX: 900, clientY: 300 });
+  fireEvent.click(pane());
+  const loose = notes()[1]!;
+  expect(loose.groupId).toBeNull();
+  drag(nodeOf(loose.id), { x: 900, y: 300 }, { x: 330, y: 320 });
+  expect(notes()[1]!.groupId).toBe(notes()[0]!.groupId);
+  screen.getByText("Added to New group");
+});
+
 test("a deleted note can be taken back with Ctrl+Z or from Recently deleted", async () => {
   const user = userEvent.setup();
   render(<App />);
@@ -127,7 +174,7 @@ test("note text is shown as plain text, never as HTML", () => {
     board: {
       ...emptyBoard,
       notes: {
-        a: { id: "a", x: 0, y: 0, title: markup, body: markup, tags: [markup], createdAt: 0, updatedAt: 0 },
+        a: { id: "a", x: 0, y: 0, title: markup, body: markup, tags: [markup], groupId: null, createdAt: 0, updatedAt: 0 },
       },
     },
   });

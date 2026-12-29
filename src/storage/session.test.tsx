@@ -8,10 +8,11 @@ import { openBoard } from "./session";
 
 const file: BoardFile = {
   version: 1,
+  groups: [],
   arrows: [],
   deleted: [],
   notes: [
-    { id: "a", x: 0, y: 0, title: "Kept", body: "text", tags: ["t"], createdAt: 1, updatedAt: 2 },
+    { id: "a", x: 0, y: 0, title: "Kept", body: "text", tags: ["t"], groupId: null, createdAt: 1, updatedAt: 2 },
   ],
 };
 

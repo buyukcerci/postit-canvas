@@ -8,6 +8,7 @@
       "title": "Özet",
       "body": "First line\nSecond line",
       "tags": ["work", "iş"],
+      "groupId": "group-1",
       "createdAt": 1798550000000,
       "updatedAt": 1798560000000
     },
@@ -18,10 +19,12 @@
       "title": "",
       "body": "",
       "tags": [],
+      "groupId": null,
       "createdAt": 1798550000000,
       "updatedAt": 1798550000000
     }
   ],
+  "groups": [{ "id": "group-1", "name": "Plans", "collapsed": true }],
   "arrows": [{ "id": "arrow-1", "from": "note-1", "to": "note-2", "directed": true }],
   "deleted": [
     {
@@ -32,6 +35,7 @@
         "title": "Gone",
         "body": "",
         "tags": [],
+        "groupId": "group-gone",
         "createdAt": 1798550000000,
         "updatedAt": 1798550000000
       },

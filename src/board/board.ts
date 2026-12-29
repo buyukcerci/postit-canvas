@@ -1,7 +1,18 @@
+import { withoutEmptyGroups } from "./groups";
 import type { Arrow, Board, DeletedNote, Note, Point } from "./types";
 
 export function createNote(id: string, at: Point, now: number): Note {
-  return { id, x: at.x, y: at.y, title: "", body: "", tags: [], createdAt: now, updatedAt: now };
+  return {
+    id,
+    x: at.x,
+    y: at.y,
+    title: "",
+    body: "",
+    tags: [],
+    groupId: null,
+    createdAt: now,
+    updatedAt: now,
+  };
 }
 
 export function putNote(board: Board, note: Note): Board {
@@ -49,10 +60,10 @@ export function deleteNotes(board: Board, ids: Iterable<string>, now: number): B
     delete arrows[arrow.id];
     for (const id of ends) deleted[id]!.arrows.push(arrow);
   }
-  return { ...board, notes, arrows, deleted };
+  return withoutEmptyGroups({ ...board, notes, arrows, deleted });
 }
 
-/** Puts a deleted note back, with the arrows to notes that are still there. */
+/** Puts a deleted note back, with its arrows and in its group as far as those are still there. */
 export function restoreNote(board: Board, id: string): Board {
   const entry = board.deleted[id];
   if (!entry) return board;
@@ -70,7 +81,9 @@ export function restoreNote(board: Board, id: string): Board {
       deleted[otherId] = { ...other, arrows: [...other.arrows, arrow] };
     }
   }
-  return { ...putNote(board, entry.note), arrows, deleted };
+  const { groupId } = entry.note;
+  const note = groupId && !board.groups[groupId] ? { ...entry.note, groupId: null } : entry.note;
+  return { ...putNote(board, note), arrows, deleted };
 }
 
 export function findArrow(board: Board, a: string, b: string): Arrow | undefined {

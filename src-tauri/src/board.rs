@@ -13,6 +13,7 @@ pub const FORMAT_VERSION: u32 = 1;
 pub struct BoardFile {
     pub version: u32,
     pub notes: Vec<Note>,
+    pub groups: Vec<Group>,
     pub arrows: Vec<Arrow>,
     pub deleted: Vec<DeletedNote>,
 }
@@ -26,8 +27,16 @@ pub struct Note {
     pub title: String,
     pub body: String,
     pub tags: Vec<String>,
+    pub group_id: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+    pub collapsed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -80,6 +89,7 @@ fn has_unique_ids(board: &BoardFile) -> bool {
         .iter()
         .chain(deleted)
         .map(|note| &note.id)
+        .chain(board.groups.iter().map(|group| &group.id))
         .chain(board.arrows.iter().map(|arrow| &arrow.id))
         .all(|id| seen.insert(id))
 }
@@ -96,12 +106,14 @@ pub mod tests {
             title: title.to_string(),
             body: "çok güzel\nline two".into(),
             tags: vec!["home".into()],
+            group_id: None,
             created_at: 1,
             updated_at: 2,
         });
         BoardFile {
             version: FORMAT_VERSION,
             notes: notes.collect(),
+            groups: vec![],
             arrows: vec![],
             deleted: vec![],
         }
@@ -158,8 +170,8 @@ pub mod tests {
             "[]",
             "{}",
             r#"{"version":1}"#,
-            r#"{"version":0,"notes":[],"arrows":[],"deleted":[]}"#,
-            r#"{"version":1,"notes":[{"id":"a"}],"arrows":[],"deleted":[]}"#,
+            r#"{"version":0,"notes":[],"groups":[],"arrows":[],"deleted":[]}"#,
+            r#"{"version":1,"notes":[{"id":"a"}],"groups":[],"arrows":[],"deleted":[]}"#,
         ] {
             assert_eq!(read(text.as_bytes()), Content::Damaged, "{text}");
         }

@@ -4,12 +4,17 @@ import {
   addNote,
   connectNotes,
   deleteSelection,
+  groupSelection,
   redo,
+  removeSelectionFromGroup,
   reverse,
   select,
+  selectAll,
   selectedArrowIds,
+  selectedGroupIds,
   selectedNoteIds,
   startEditing,
+  toggleCollapsed,
   toggleDirected,
   undo,
   useApp,
@@ -19,9 +24,12 @@ import { openHelp } from "./Help";
 /** The list shown in the help window. Keep it in step with the handler below. */
 export const shortcuts: [keys: string, action: string][] = [
   ["N", "New note"],
-  ["Enter", "Write in the selected note"],
+  ["Enter", "Write in the selected note, or rename the group"],
   ["Esc", "Finish writing, or select nothing"],
-  ["Delete", "Delete what is selected"],
+  ["Delete", "Delete what is selected; the notes of a group stay"],
+  ["Ctrl + G", "Group the selected notes"],
+  ["Ctrl + Shift + G", "Take the selected notes out of their group"],
+  ["C", "Collapse or expand the selected group"],
   ["L", "Connect the two selected notes"],
   ["D", "Switch the selected arrow between directed and undirected"],
   ["R", "Reverse the selected arrow"],
@@ -38,6 +46,8 @@ export const mouseTips: [gesture: string, action: string][] = [
   ["Double-click the canvas", "New note at that place"],
   ["Double-click a note", "Write in it"],
   ["Drag a dot on the edge of a note", "Connect it with another note"],
+  ["Drag a note into a group", "Add it to the group"],
+  ["Drag the name of a group", "Move all its notes"],
   ["Drag the canvas", "Look around"],
   ["Wheel", "Zoom, or scroll the text of the selected note"],
   ["Shift + drag", "Select the notes in a box"],
@@ -74,7 +84,8 @@ export function useShortcuts(): void {
         if (typing) return;
         if (key === "z") return event.shiftKey ? redo : undo;
         if (key === "y") return redo;
-        if (key === "a") return () => select(Object.keys(useApp.getState().board.notes));
+        if (key === "a") return selectAll;
+        if (key === "g") return event.shiftKey ? removeSelectionFromGroup : groupSelection;
         return;
       }
 
@@ -85,16 +96,22 @@ export function useShortcuts(): void {
       if (key === "Escape") return () => select([]);
 
       const notes = selectedNoteIds(useApp.getState());
+      const groups = selectedGroupIds(useApp.getState());
       const [first, second] = notes;
-      if (key === "Enter" && first && notes.length === 1) {
+      const only = notes.length + groups.length === 1 ? (first ?? groups[0]) : undefined;
+      if (key === "Enter" && only) {
         const onButton = (event.target as Element).closest("button, a, summary");
-        return onButton ? undefined : () => startEditing(first);
+        return onButton ? undefined : () => startEditing(only);
+      }
+      if (key === "c" && only) {
+        const group = groups[0] ?? useApp.getState().board.notes[only]?.groupId;
+        return group ? () => toggleCollapsed(group) : undefined;
       }
       if (key === "l" && first && second && notes.length === 2) {
         return () => connectNotes(first, second);
       }
       const [arrow, ...otherArrows] = selectedArrowIds(useApp.getState());
-      if (arrow && otherArrows.length === 0 && notes.length === 0) {
+      if (arrow && otherArrows.length === 0 && notes.length + groups.length === 0) {
         if (key === "d") return () => toggleDirected(arrow);
         if (key === "r") return () => reverse(arrow);
       }

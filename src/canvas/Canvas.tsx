@@ -10,15 +10,26 @@ import {
   type OnNodesChange,
 } from "@xyflow/react";
 import { useCallback, useMemo, useRef, useState, type MouseEvent } from "react";
-import type { Point } from "../board/types";
-import { addNote, connectNotes, moveTo, select, startEditing, useApp } from "../state/store";
+import type { Board, Point } from "../board/types";
+import { groupFrames, notesOf } from "../board/groups";
+import {
+  addNote,
+  connectNotes,
+  drop,
+  nudge,
+  select,
+  startEditing,
+  toggleCollapsed,
+  useApp,
+} from "../state/store";
 import { ArrowEdge } from "./ArrowEdge";
 import { createEdgeBuilder, type CanvasEdge } from "./edges";
+import { GroupNode } from "./GroupNode";
 import { NoteNode } from "./NoteNode";
 import { createNodeBuilder, type CanvasNode, type DragPositions } from "./nodes";
 import { loadViewport, saveViewport } from "./viewport";
 
-const nodeTypes = { note: NoteNode };
+const nodeTypes = { note: NoteNode, noteGroup: GroupNode };
 const edgeTypes = { arrow: ArrowEdge };
 const noDrag: DragPositions = new Map();
 const multiSelectKeys = ["Control", "Meta", "Shift"];
@@ -27,6 +38,28 @@ const proOptions = { hideAttribution: true };
 
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 2;
+
+/**
+ * React Flow moves notes and groups. For the board, moving a group is moving
+ * the notes in it. Whole numbers keep the file readable and the frames sharp.
+ */
+function notePositions(board: Board, moved: Map<string, Point>): Map<string, Point> {
+  const positions = new Map<string, Point>();
+  const frames = groupFrames(board);
+  for (const [id, to] of moved) {
+    const from = frames.get(id);
+    if (!from) continue;
+    for (const note of notesOf(board, id)) {
+      positions.set(note.id, rounded(note.x + to.x - from.x, note.y + to.y - from.y));
+    }
+  }
+  for (const [id, to] of moved) if (board.notes[id]) positions.set(id, rounded(to.x, to.y));
+  return positions;
+}
+
+function rounded(x: number, y: number): Point {
+  return { x: Math.round(x), y: Math.round(y) };
+}
 
 function changeSelection(changes: { id: string; selected: boolean }[]): void {
   if (changes.length === 0) return;
@@ -58,22 +91,23 @@ export function Canvas() {
   const edges = useMemo(() => buildEdges({ board, selection }), [buildEdges, board, selection]);
 
   const onNodesChange: OnNodesChange<CanvasNode> = useCallback((changes) => {
-    const positions = new Map<string, Point>();
-    let dragging = false;
-    for (const change of changes.toArray()) {
-      if (change.type === "position" && change.position) {
-        positions.set(change.id, change.position);
-        dragging ||= change.dragging ?? false;
-      }
-    }
     changeSelection(changes.getByType("select"));
-    if (positions.size === 0) return;
+
+    const moved = new Map<string, Point>();
+    let dragging = false;
+    for (const change of changes.getByType("position")) {
+      if (change.position) moved.set(change.id, change.position);
+      dragging ||= change.dragging ?? false;
+    }
+    if (moved.size === 0) return;
+    const positions = notePositions(useApp.getState().board, moved);
     if (dragging) {
       isDragging.current = true;
       setDragged(positions);
     } else {
       // Without a drag before it, this is a move with the arrow keys.
-      moveTo(positions, isDragging.current ? "mouse" : "keyboard");
+      if (isDragging.current) drop(positions);
+      else nudge(positions);
       isDragging.current = false;
       setDragged(noDrag);
     }
@@ -115,6 +149,11 @@ export function Canvas() {
         onNodeDoubleClick={(event, node) => {
           if (useApp.getState().editing?.id === node.id) return;
           const target = event.target as Element;
+          if (target.closest("button")) return;
+          if (node.type === "noteGroup" && node.data.group.collapsed) {
+            toggleCollapsed(node.id);
+            return;
+          }
           const field = target.closest(".note-tags")
             ? "tags"
             : target.closest(".note-body")
@@ -126,6 +165,7 @@ export function Canvas() {
         defaultViewport={defaultViewport}
         minZoom={MIN_ZOOM}
         maxZoom={MAX_ZOOM}
+        elevateNodesOnSelect={false}
         zoomOnDoubleClick={false}
         deleteKeyCode={null}
         multiSelectionKeyCode={multiSelectKeys}

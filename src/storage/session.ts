@@ -22,6 +22,7 @@ export async function openBoard(use: Backend = tauriBackend): Promise<void> {
 /** Tries again after the file could not be read. */
 export async function load(): Promise<void> {
   stopWatching();
+  autosave?.stop();
   autosave = null;
   const loaded = await backend
     .load()

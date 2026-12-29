@@ -3,11 +3,14 @@ import {
   addNote,
   deleteSelection,
   expireDeleted,
-  moveTo,
+  drop,
+  groupSelection,
   redo,
   restore,
   select,
+  selectAll,
   stopEditing,
+  toggleCollapsed,
   undo,
   useApp,
   writeNote,
@@ -30,7 +33,7 @@ function newNote(title: string): string {
 
 test("undo and redo go through every kind of change", () => {
   const id = newNote("One");
-  moveTo(new Map([[id, { x: 50, y: 60 }]]), "mouse");
+  drop(new Map([[id, { x: 50, y: 60 }]]));
   select([id]);
   deleteSelection();
   const end = state().board;
@@ -106,4 +109,44 @@ test("expired notes leave without making a step for undo", () => {
   expireDeleted();
   expect(state().board.deleted).toEqual({});
   expect(state().past).toHaveLength(steps);
+});
+
+test("a restored note opens its collapsed group, or stands alone when the group is gone", () => {
+  const [a, b] = [newNote("A"), newNote("B")];
+  select([a, b]);
+  groupSelection();
+  const groupId = state().board.notes[a]!.groupId!;
+  select([a]);
+  deleteSelection();
+  toggleCollapsed(groupId);
+  restore(a);
+  expect(state().board.groups[groupId]!.collapsed).toBe(false);
+  expect([...state().selection]).toEqual([a]);
+
+  select([a, b]);
+  deleteSelection();
+  expect(state().board.groups).toEqual({});
+  restore(a);
+  expect(state().board.notes[a]!.groupId).toBeNull();
+});
+
+test("hidden notes are not selected, and select all takes their group instead", () => {
+  const [a, b] = [newNote("A"), newNote("B")];
+  select([a]);
+  groupSelection();
+  const groupId = state().board.notes[a]!.groupId!;
+  toggleCollapsed(groupId);
+  selectAll();
+  expect(new Set(state().selection)).toEqual(new Set([b, groupId]));
+  select([a]);
+  undo();
+  expect(state().board.groups[groupId]!.collapsed).toBe(false);
+});
+
+test("a group that is dragged over a note does not swallow it", () => {
+  const [a, b] = [newNote("A"), newNote("B")];
+  select([a]);
+  groupSelection();
+  drop(new Map([[a, { x: state().board.notes[b]!.x, y: state().board.notes[b]!.y }]]));
+  expect(state().board.notes[b]!.groupId).toBeNull();
 });

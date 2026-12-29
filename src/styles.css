@@ -539,6 +539,14 @@ dialog::backdrop {
   --xy-connectionline-stroke-width: 2;
 }
 
+.anchor {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+}
+
 .arrow-head {
   fill: var(--xy-edge-stroke);
 }
@@ -587,4 +595,126 @@ dialog::backdrop {
 .canvas.is-connecting .react-flow__node:hover .note {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow);
+}
+
+.arrow-count {
+  fill: var(--surface);
+  stroke: var(--xy-edge-stroke);
+  stroke-width: 1.5;
+}
+
+.arrow-count-text {
+  fill: var(--ink);
+  font-size: 12px;
+}
+
+/* Groups */
+
+.group {
+  width: 100%;
+  height: 100%;
+  border: 1.5px solid #cfc8b6;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 45%);
+}
+
+.group.is-target {
+  border-color: var(--accent);
+  background: rgb(217 232 239 / 60%);
+}
+
+.react-flow__node.selected .group,
+.react-flow__node:focus-visible .group {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.group-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 12px 0 6px;
+  border-radius: 11px 11px 0 0;
+  cursor: grab;
+}
+
+.group-header:hover {
+  background: rgb(120 105 60 / 8%);
+}
+
+.group-header h3,
+.group-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 14.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-name {
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  user-select: text;
+}
+
+.group-count {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+
+.group-toggle {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.group-toggle:hover {
+  background: rgb(120 105 60 / 16%);
+}
+
+.group-toggle svg {
+  display: block;
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+/* A small pile of notes. */
+.group.is-collapsed {
+  border-color: var(--paper-edge);
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow:
+    3px 3px 0 -1px var(--paper),
+    3px 3px 0 0 var(--paper-edge),
+    6px 6px 0 -1px var(--paper),
+    6px 6px 0 0 var(--paper-edge),
+    0 5px 14px 4px rgb(60 50 20 / 12%);
+}
+
+.react-flow__node.selected .group.is-collapsed {
+  border-color: var(--accent);
+}
+
+.group.is-collapsed .group-header {
+  height: 100%;
+  border-radius: 6px;
+}
+
+.selection-bar select {
+  max-width: 150px;
 }

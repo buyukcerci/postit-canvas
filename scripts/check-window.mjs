@@ -10,6 +10,16 @@ const check = (name, run) => checks.push({ name, run });
 
 const note = (page, title) => page.locator(".note", { hasText: title });
 
+/** The page may need a moment, but then the number has to stay right. */
+async function expectCount(page, selector, count) {
+  const elements = page.locator(selector);
+  for (let wait = 0; wait < 1000 && (await elements.count()) !== count; wait += 50) {
+    await page.waitForTimeout(50);
+  }
+  await page.waitForTimeout(100);
+  assert.equal(await elements.count(), count, selector);
+}
+
 async function addNoteAt(page, x, y, text) {
   await page.mouse.dblclick(x, y);
   await page.keyboard.type(text);
@@ -23,6 +33,20 @@ async function drag(page, from, to) {
   await page.mouse.move(from.x + 2, from.y);
   await page.mouse.move(to.x, to.y, { steps: 10 });
   await page.mouse.up();
+  await page.waitForTimeout(100);
+}
+
+/** Pulls an arrow out of the right side of a note. */
+async function dragDot(page, title, to) {
+  const dots = note(page, title).locator("..").locator(".react-flow__handle-right");
+  // The real mouse of the computer can take the hover away, so try more than once.
+  for (let attempt = 0; attempt < 10 && !(await dots.count()); attempt++) {
+    await page.mouse.move(600, 740);
+    await note(page, title).hover();
+    await page.waitForTimeout(50);
+  }
+  const dot = await dots.boundingBox();
+  await drag(page, { x: dot.x + 5, y: dot.y + 5 }, to);
 }
 
 check("notes can be made, dragged, looked around and deleted", async ({ open }) => {
@@ -48,7 +72,7 @@ check("notes can be made, dragged, looked around and deleted", async ({ open }) 
 
   await note(page, "Second").click();
   await page.keyboard.press("Delete");
-  assert.equal(await page.locator(".note").count(), 1);
+  await expectCount(page, ".note", 1);
 });
 
 check("undo, redo and Recently deleted work", async ({ open }) => {
@@ -58,7 +82,7 @@ check("undo, redo and Recently deleted work", async ({ open }) => {
   await first.page.keyboard.press("Control+z");
   await note(first.page, "Come back").waitFor();
   await first.page.keyboard.press("Control+y");
-  assert.equal(await first.page.locator(".note").count(), 0);
+  await expectCount(first.page, ".note", 0);
   await first.close();
 
   const { page } = await open();
@@ -72,11 +96,9 @@ check("notes are connected by dragging, and the arrow follows them", async ({ op
   const { page } = await open();
   await addNoteAt(page, 450, 250, "From");
   await addNoteAt(page, 900, 500, "To");
-  await note(page, "From").hover();
-  const dot = await page.locator(".react-flow__handle-right").boundingBox();
-  await drag(page, { x: dot.x + 5, y: dot.y + 5 }, { x: 860, y: 460 });
+  await dragDot(page, "From", { x: 860, y: 460 });
   await page.getByText("Arrow from From to To").waitFor();
-  assert.equal(await page.locator(".note").count(), 2);
+  await expectCount(page, ".note", 2);
 
   const line = page.locator(".arrow-line");
   const before = await line.getAttribute("d");
@@ -88,9 +110,48 @@ check("notes are connected by dragging, and the arrow follows them", async ({ op
   const box = await line.boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await page.getByRole("button", { name: "Make undirected" }).click();
-  assert.equal(await page.locator(".arrow-head").count(), 0);
+  await expectCount(page, ".arrow-head", 0);
   await page.keyboard.press("Delete");
-  assert.equal(await line.count(), 0);
+  await expectCount(page, ".arrow-line", 0);
+});
+
+check("a group collapses with its arrows, moves as one and comes back", async ({ open }) => {
+  const { page } = await open();
+  await addNoteAt(page, 480, 260, "One");
+  await addNoteAt(page, 780, 260, "Two");
+  await addNoteAt(page, 1050, 620, "Outside");
+  await page.keyboard.down("Control");
+  await note(page, "Two").click();
+  await page.keyboard.up("Control");
+  await page.keyboard.press("l");
+  await page.keyboard.press("Escape");
+  await note(page, "One").click();
+  await page.keyboard.down("Control");
+  await note(page, "Two").click();
+  await page.keyboard.up("Control");
+  await page.keyboard.press("Control+g");
+  await page.keyboard.type("Plans");
+  await page.keyboard.press("Enter");
+
+  await page.keyboard.press("c");
+  await page.locator(".group.is-collapsed").waitFor();
+  await expectCount(page, ".note", 1);
+  await expectCount(page, ".arrow-line", 1);
+
+  const card = await page.locator(".group").boundingBox();
+  await drag(page, { x: card.x + 100, y: card.y + 30 }, { x: card.x + 130, y: card.y + 230 });
+  await expectCount(page, ".arrow-line", 1);
+  await page.keyboard.press("c");
+  await expectCount(page, ".arrow-line", 1);
+  const one = await note(page, "One").boundingBox();
+  assert.ok(Math.abs(one.x + one.width / 2 - 510) < 4 && Math.abs(one.y + one.height / 2 - 460) < 4);
+
+  // The canvas can be grabbed inside the frame, between the notes.
+  const before = await note(page, "Outside").boundingBox();
+  const frame = await page.locator(".group").boundingBox();
+  await drag(page, { x: 660, y: frame.y + 150 }, { x: 640, y: frame.y + 120 });
+  const after = await note(page, "Outside").boundingBox();
+  assert.ok(Math.abs(after.x - before.x + 20) < 3 && Math.abs(after.y - before.y + 30) < 3);
 });
 
 check("an edit survives closing the window right after the last key", async ({ open }) => {
@@ -112,6 +173,10 @@ check("saved notes survive a crash", async ({ open, dataDir }) => {
 
   const second = await open();
   await note(second.page, "Before the crash").waitFor();
+  // Notes that nobody has touched since the start can be connected too.
+  await addNoteAt(second.page, 850, 600, "New");
+  await dragDot(second.page, "Before the crash", { x: 850, y: 600 });
+  await second.page.getByText("Arrow from Before the crash to New").waitFor();
   assert.equal(await second.page.getByRole("alert").count(), 0);
 });
 

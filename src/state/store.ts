@@ -14,12 +14,24 @@ import {
   setDirected,
   type NoteText,
 } from "../board/board";
-import { findFreeSpot, NOTE_HEIGHT, NOTE_WIDTH, noteRect } from "../board/geometry";
-import { emptyBoard, type Board, type Point } from "../board/types";
+import { centerOf, findFreeSpot, NOTE_HEIGHT, NOTE_WIDTH, noteRect } from "../board/geometry";
+import {
+  addToGroup,
+  changeGroup,
+  createGroup,
+  deleteGroups,
+  groupAt,
+  groupFrames,
+  groupName,
+  hiddenIn,
+  removeFromGroup,
+  takenRects,
+} from "../board/groups";
+import { emptyBoard, type Board, type Group, type Point } from "../board/types";
 import type { SaveStatus } from "../storage/autosave";
 import type { Loaded, Notice } from "../storage/backend";
 
-export type EditField = "title" | "body" | "tags";
+export type EditField = "title" | "body" | "tags" | "name";
 
 /** A board to go back to, and what was done after it. */
 interface Step {
@@ -135,13 +147,20 @@ export function hideToast(): void {
   set({ toast: null });
 }
 
-/** Drops things from the selection and the editor that are no longer on the board. */
+/** Whether something with this id can be seen, and so selected or edited. */
+function isOnCanvas(board: Board, id: string): boolean {
+  const note = board.notes[id];
+  if (note) return !hiddenIn(board, note);
+  return Boolean(board.groups[id] ?? board.arrows[id]);
+}
+
+/** Drops things from the selection and the editor that are no longer on the canvas. */
 function withoutMissing(board: Board): Partial<AppState> {
   const { selection, editing } = get();
-  const kept = [...selection].filter((id) => board.notes[id] || board.arrows[id]);
+  const kept = [...selection].filter((id) => isOnCanvas(board, id));
   return {
     selection: kept.length === selection.size ? selection : new Set(kept),
-    editing: editing && board.notes[editing.id] ? editing : null,
+    editing: editing && isOnCanvas(board, editing.id) ? editing : null,
   };
 }
 
@@ -151,27 +170,54 @@ export function select(ids: Iterable<string>): void {
   set({ selection, editing: editing && selection.has(editing.id) ? editing : null });
 }
 
-export function startEditing(id: string, field: EditField = "title"): void {
-  if (!get().board.notes[id]) return;
-  set({ selection: new Set([id]), editing: { id, field } });
+/** Opens a note for writing, or the name of a group. */
+export function startEditing(id: string, field?: EditField): void {
+  const { board } = get();
+  if (!isOnCanvas(board, id)) return;
+  const isGroup = Boolean(board.groups[id]);
+  set({
+    selection: new Set([id]),
+    editing: { id, field: isGroup ? "name" : (field ?? "title") },
+  });
+}
+
+/** Selects all notes. Hidden ones are represented by their collapsed group. */
+export function selectAll(): void {
+  const { board } = get();
+  const collapsed = Object.values(board.groups).filter((group) => group.collapsed);
+  select([
+    ...Object.keys(board.notes).filter((id) => isOnCanvas(board, id)),
+    ...collapsed.map((group) => group.id),
+  ]);
 }
 
 export function stopEditing(): void {
   if (get().editing) set({ editing: null });
 }
 
-/** Adds an empty note whose middle is at `center` and opens it for writing. */
+/**
+ * Adds an empty note whose middle is at `center` and opens it for writing.
+ * Inside the frame of a group it becomes a part of the group.
+ */
 export function addNote(center: Point, options: { avoidOthers?: boolean } = {}): string {
   const id = crypto.randomUUID();
-  const wanted = { x: center.x - NOTE_WIDTH / 2, y: center.y - NOTE_HEIGHT / 2 };
+  const wanted = {
+    x: Math.round(center.x - NOTE_WIDTH / 2),
+    y: Math.round(center.y - NOTE_HEIGHT / 2),
+  };
   const at = options.avoidOthers
     ? findFreeSpot(
         { width: NOTE_WIDTH, height: NOTE_HEIGHT },
         wanted,
-        Object.values(get().board.notes).map(noteRect),
+        takenRects(get().board),
       )
     : wanted;
-  commit({ action: "new note" }, (board) => putNote(board, createNote(id, at, Date.now())));
+  commit({ action: "new note" }, (board) => {
+    const middle = centerOf(noteRect(at));
+    const group = groupAt(board, groupFrames(board), middle);
+    const groupId = group && !group.collapsed ? group.id : null;
+    return putNote(board, { ...createNote(id, at, Date.now()), groupId });
+  });
   startEditing(id);
   return id;
 }
@@ -182,26 +228,72 @@ export function writeNote(id: string, text: Partial<NoteText>): void {
   );
 }
 
-export function moveTo(positions: ReadonlyMap<string, Point>, by: "mouse" | "keyboard"): void {
-  const joinAs = by === "keyboard" ? "arrow keys" : undefined;
-  commit({ action: "move", joinAs }, (board) => moveNotes(board, positions));
+/** Moves notes with the arrow keys. */
+export function nudge(positions: ReadonlyMap<string, Point>): void {
+  commit({ action: "move", joinAs: "arrow keys" }, (board) => moveNotes(board, positions));
+}
+
+/**
+ * Puts notes down after a drag. A note without a group that ends inside a group
+ * becomes a part of it; a note that is in a group stays in it, wherever it ends.
+ */
+export function drop(positions: ReadonlyMap<string, Point>): void {
+  const joined: Group[] = [];
+  const changed = commit({ action: "move" }, (board) => {
+    let next = moveNotes(board, positions);
+    for (const [noteId, groupId] of findDropTargets(board, positions)) {
+      next = addToGroup(next, groupId, [noteId]);
+      joined.push(next.groups[groupId]!);
+    }
+    return next;
+  });
+  if (changed && joined.length > 0) {
+    const names = [...new Set(joined.map(groupName))].join(", ");
+    set({ toast: { text: `Added to ${names}`, canUndo: true } });
+  }
+}
+
+/** For notes on the move: which of them would join which group if they were dropped now. */
+export function findDropTargets(
+  board: Board,
+  positions: ReadonlyMap<string, Point>,
+): Map<string, string> {
+  const targets = new Map<string, string>();
+  const loose = [...positions].filter(([id]) => board.notes[id]?.groupId === null);
+  if (loose.length === 0) return targets;
+  // A group that moves along is not a target: its frame was simply dragged together with the note.
+  const moving = new Set([...positions.keys()].map((id) => board.notes[id]?.groupId));
+  const frames = groupFrames(board);
+  for (const id of moving) if (id) frames.delete(id);
+  for (const [id, position] of loose) {
+    const group = groupAt(board, frames, centerOf(noteRect(position)));
+    if (group) targets.set(id, group.id);
+  }
+  return targets;
 }
 
 export function deleteSelection(): void {
   const notes = selectedNoteIds(get());
+  const groups = selectedGroupIds(get());
   const arrows = selectedArrowIds(get());
   const changed = commit({ action: "delete" }, (board) =>
-    deleteNotes(deleteArrows(board, arrows), notes, Date.now()),
+    deleteNotes(deleteGroups(deleteArrows(board, arrows), groups), notes, Date.now()),
   );
   if (!changed) return;
-  const [count, one, many] =
-    notes.length > 0 ? [notes.length, "Note", "notes"] : [arrows.length, "Arrow", "arrows"];
-  set({ toast: { text: count === 1 ? `${one} deleted` : `${count} ${many} deleted`, canUndo: true } });
+  let text;
+  if (notes.length > 0) text = notes.length === 1 ? "Note deleted" : `${notes.length} notes deleted`;
+  else if (groups.length > 0) text = "Group deleted, its notes are still there";
+  else text = arrows.length === 1 ? "Arrow deleted" : `${arrows.length} arrows deleted`;
+  set({ toast: { text, canUndo: true } });
 }
 
 /** Draws an arrow between two notes and selects it, or selects the one that is there. */
 export function connectNotes(from: string, to: string): void {
   if (from === to) return;
+  if (get().board.groups[to]) {
+    set({ toast: { text: "Expand the group to connect with a note in it", canUndo: false } });
+    return;
+  }
   const existing = findArrow(get().board, from, to);
   if (existing) {
     select([existing.id]);
@@ -223,7 +315,51 @@ export function reverse(id: string): void {
 }
 
 export function restore(id: string): void {
-  commit({ action: "restore note" }, (board) => restoreNote(board, id));
+  commit({ action: "restore note" }, (board) => expandFor(restoreNote(board, id), id));
+  select([id]);
+}
+
+function expandFor(board: Board, noteId: string): Board {
+  const groupId = board.notes[noteId]?.groupId;
+  return groupId ? changeGroup(board, groupId, { collapsed: false }) : board;
+}
+
+export function groupSelection(): void {
+  const notes = selectedNoteIds(get());
+  if (notes.length === 0) return;
+  const moved = notes.filter((id) => get().board.notes[id]!.groupId).length;
+  const id = crypto.randomUUID();
+  commit({ action: "group" }, (board) => createGroup(board, id, "New group", notes));
+  startEditing(id);
+  if (moved > 0) {
+    const text = `${moved === 1 ? "1 note" : `${moved} notes`} left another group for this one`;
+    set({ toast: { text, canUndo: true } });
+  }
+}
+
+export function addSelectionToGroup(groupId: string): void {
+  const notes = selectedNoteIds(get());
+  commit({ action: "add to group" }, (board) => addToGroup(board, groupId, notes));
+}
+
+export function removeSelectionFromGroup(): void {
+  const notes = selectedNoteIds(get());
+  commit({ action: "remove from group" }, (board) => removeFromGroup(board, notes));
+}
+
+export function renameGroup(id: string, name: string): void {
+  commit({ action: "rename group", joinAs: `name ${id}` }, (board) =>
+    changeGroup(board, id, { name }),
+  );
+}
+
+export function toggleCollapsed(id: string): void {
+  const group = get().board.groups[id];
+  if (!group) return;
+  const collapsed = !group.collapsed;
+  commit({ action: collapsed ? "collapse group" : "expand group" }, (board) =>
+    changeGroup(board, id, { collapsed }),
+  );
   select([id]);
 }
 
@@ -232,6 +368,10 @@ type Selected = Pick<AppState, "board" | "selection">;
 /** In the order in which they were selected. */
 export function selectedNoteIds({ board, selection }: Selected): string[] {
   return [...selection].filter((id) => board.notes[id]);
+}
+
+export function selectedGroupIds({ board, selection }: Selected): string[] {
+  return [...selection].filter((id) => board.groups[id]);
 }
 
 export function selectedArrowIds({ board, selection }: Selected): string[] {

@@ -13,9 +13,18 @@ export interface Note extends Point {
   title: string;
   body: string;
   tags: string[];
+  /** A note is in one group at most. */
+  groupId: string | null;
   /** Milliseconds since 1970, like every time in the board. */
   createdAt: number;
   updatedAt: number;
+}
+
+/** Notes that are moved, collapsed and expanded together. There is no group without notes. */
+export interface Group {
+  id: string;
+  name: string;
+  collapsed: boolean;
 }
 
 /** Connects two notes. At most one per pair of notes. */
@@ -41,9 +50,10 @@ export interface DeletedNote {
  */
 export interface Board {
   notes: Readonly<Record<string, Note>>;
+  groups: Readonly<Record<string, Group>>;
   arrows: Readonly<Record<string, Arrow>>;
   /** By the id of the note. A note is either here or in `notes`. */
   deleted: Readonly<Record<string, DeletedNote>>;
 }
 
-export const emptyBoard: Board = { notes: {}, arrows: {}, deleted: {} };
+export const emptyBoard: Board = { notes: {}, groups: {}, arrows: {}, deleted: {} };

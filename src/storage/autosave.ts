@@ -21,6 +21,8 @@ export interface Autosave {
   changed(): void;
   /** Saves what is not saved yet. True when everything is on the disk. */
   flush(): Promise<boolean>;
+  /** Ends the planned saves, when another board takes the place of this one. */
+  stop(): void;
 }
 
 export function createAutosave<T>({ read, write, onStatus }: Options<T>): Autosave {
@@ -87,5 +89,6 @@ export function createAutosave<T>({ read, write, onStatus }: Options<T>): Autosa
       plan(Math.max(0, Math.min(QUIET_MS, firstChange + LONGEST_WAIT_MS - now)));
     },
     flush,
+    stop: () => clearTimeout(timer),
   };
 }

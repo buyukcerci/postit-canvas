@@ -1,10 +1,9 @@
 import type { EdgeProps } from "@xyflow/react";
 import { memo } from "react";
-import { leavePoint, NOTE_HEIGHT, NOTE_WIDTH } from "../board/geometry";
+import { leavePoint } from "../board/geometry";
 import type { Point } from "../board/types";
 import type { CanvasEdge } from "./edges";
 
-const NOTE_SIZE = { width: NOTE_WIDTH, height: NOTE_HEIGHT };
 const GAP = 5;
 const HEAD_LENGTH = 13;
 const HEAD_WIDTH = 11;
@@ -12,16 +11,27 @@ const HEAD_WIDTH = 11;
 export const ArrowEdge = memo(function ArrowEdge(props: EdgeProps<CanvasEdge>) {
   const from = { x: props.sourceX, y: props.sourceY };
   const to = { x: props.targetX, y: props.targetY };
-  const start = leavePoint(from, NOTE_SIZE, to, GAP);
-  const end = leavePoint(to, NOTE_SIZE, from, GAP);
+  const { arrows, fromSize, toSize, headAtFrom, headAtTo } = props.data!;
+  const start = leavePoint(from, fromSize, to, GAP);
+  const end = leavePoint(to, toSize, from, GAP);
   const line = `M${start.x},${start.y}L${end.x},${end.y}`;
 
   return (
     <>
       <path className="react-flow__edge-path arrow-line" d={line} />
-      {props.data!.arrow.directed && <path className="arrow-head" d={head(start, end)} />}
+      {headAtTo && <path className="arrow-head" d={head(start, end)} />}
+      {headAtFrom && <path className="arrow-head" d={head(end, start)} />}
       {/* Wide and invisible, so that the thin line is easy to click. */}
       <path className="arrow-target" d={line} />
+      {arrows.length > 1 && (
+        <g transform={`translate(${(start.x + end.x) / 2},${(start.y + end.y) / 2})`}>
+          <title>Expand the group to see each of these arrows</title>
+          <circle className="arrow-count" r={11} />
+          <text className="arrow-count-text" textAnchor="middle" dy="0.35em">
+            {arrows.length}
+          </text>
+        </g>
+      )}
     </>
   );
 });
