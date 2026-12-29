@@ -11,6 +11,8 @@
     "allow-hide-to-tray",
     "allow-show-page",
     "allow-export-board",
+    "allow-choose-import",
+    "allow-keep-copy",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-destroy"

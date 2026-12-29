@@ -1,10 +1,11 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { App } from "../App";
-import { useApp } from "../state/store";
+import { addNote, undo, useApp, writeNote } from "../state/store";
 import { fakeBackend } from "../test/backend";
-import type { BoardFile } from "./boardFile";
+import type { ChosenImport } from "./backend";
+import { fromImport, toFile, type BoardFile } from "./boardFile";
 import sample from "./sample-board.json";
 import { openBoard } from "./session";
 
@@ -74,4 +75,161 @@ test("only one file window can be open at a time", async () => {
   expect(button.disabled).toBe(true);
   await act(async () => choose(null));
   expect(button.disabled).toBe(false);
+});
+
+const SAVED_AT = Date.UTC(2026, 11, 1, 8, 15);
+const other: BoardFile = {
+  version: 2,
+  notes: ["x", "y"].map((id, index) => ({
+    ...{ id, x: 5000 + index * 300, y: 9000, title: `Imported ${id}`, body: "", tags: ["new"] },
+    ...{ groupId: "plans", createdAt: 1, updatedAt: 1 },
+  })),
+  groups: [{ id: "plans", name: "Other plans", collapsed: false }],
+  arrows: [
+    { id: "xy", from: "x", to: "y", directed: true, fromSide: "top", toSide: "left" },
+  ],
+  deleted: [],
+};
+const ready = (file: BoardFile): ChosenImport => ({
+  ...{ name: "notes.zip", status: "ready", board: file, savedAt: SAVED_AT },
+});
+const question = () => screen.queryByRole("dialog", { name: "Import notes" });
+
+/** Opens the settings and chooses the file. */
+async function choose(app: Awaited<ReturnType<typeof start>>, chosen: ChosenImport | null) {
+  app.backend.chosen = chosen;
+  await app.openSettings();
+  await app.user.click(screen.getByRole("button", { name: "Import" }));
+}
+
+test("before an import the user sees what is in the file, and Cancel changes nothing", async () => {
+  const app = await start();
+  const before = useApp.getState();
+  await choose(app, ready(other));
+  expect(question()?.textContent).toContain("notes.zip has 2 notes");
+  expect(question()?.textContent).toContain(new Date(SAVED_AT).toLocaleString());
+  expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+  await app.user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(question()).toBeNull();
+  expect(useApp.getState().board).toBe(before.board);
+  expect(useApp.getState().past).toBe(before.past);
+  expect(app.backend.copies).toEqual([]);
+});
+
+test("Replace puts the file in the place of everything, and one Undo brings it back", async () => {
+  const app = await start();
+  act(() => writeNote("note-1", { title: "Changed just now" }));
+  const before = useApp.getState().board;
+  await choose(app, ready(other));
+  await app.user.click(screen.getByRole("button", { name: "Replace" }));
+
+  expect(question()).toBeNull();
+  expect(toFile(useApp.getState().board)).toEqual(other);
+  // The copy has what was there right before the import.
+  expect(app.backend.copies).toEqual([toFile(before)]);
+  expect(screen.getByRole("status", { name: "Last action" }).textContent).toContain("2 notes");
+  act(undo);
+  expect(useApp.getState().board).toEqual(before);
+  await act(() => app.backend.clickClose());
+  expect(app.backend.file).toEqual(toFile(before));
+});
+
+test("after Replace the imported notes are in view and saved", async () => {
+  const app = await start();
+  await choose(app, ready(other));
+  await app.user.click(screen.getByRole("button", { name: "Replace" }));
+  await vi.waitFor(() => expect(screen.getByRole("heading", { name: "Imported x" })).toBeTruthy());
+  expect(screen.getByRole("heading", { name: "Imported y" })).toBeTruthy();
+  await act(() => app.backend.clickClose());
+  expect(app.backend.file).toEqual(other);
+});
+
+test("a note that was open does not take its place in the imported board", async () => {
+  const app = await start(null);
+  let id = "";
+  act(() => void (id = addNote({ x: 0, y: 0 })));
+  const file = { ...other, notes: other.notes.map((note, i) => (i ? note : { ...note, id })), arrows: [] };
+  await choose(app, ready(file));
+  await app.user.click(screen.getByRole("button", { name: "Replace" }));
+  expect(useApp.getState()).toMatchObject({ editing: null, selection: new Set() });
+  expect(toFile(useApp.getState().board)).toEqual(file);
+});
+
+test("without a copy of the present notes nothing is imported", async () => {
+  const app = await start();
+  const { board, past } = useApp.getState();
+  await choose(app, ready(other));
+  app.backend.copyProblem = "the disk is full";
+  await app.user.click(screen.getByRole("button", { name: "Replace" }));
+  expect(screen.getByRole("alert").textContent).toContain("the disk is full");
+  expect(useApp.getState().board).toBe(board);
+  expect(useApp.getState().past).toBe(past);
+
+  app.backend.copyProblem = null;
+  await app.user.click(screen.getByRole("button", { name: "Replace" }));
+  expect(toFile(useApp.getState().board)).toEqual(other);
+});
+
+test("Cancel still counts while the copy is being written", async () => {
+  const app = await start();
+  const { board } = useApp.getState();
+  await choose(app, ready(other));
+  let finish = () => {};
+  app.backend.keepCopy = () => new Promise((done) => (finish = done));
+  await app.user.click(screen.getByRole("button", { name: "Replace" }));
+  await app.user.click(screen.getByRole("button", { name: "Cancel" }));
+  await act(async () => finish());
+  expect(useApp.getState()).toMatchObject({ board, isTransferring: false });
+});
+
+test.each([
+  [{ status: "damaged" }, "damaged"],
+  [{ status: "newer" }, "newer version"],
+  [{ status: "foreign" }, "not a file with notes"],
+  [{ status: "tooLarge" }, "too large"],
+  [{ status: "unreadable", message: "in use" }, "in use"],
+] as const)("a file that cannot be imported is explained: %o", async (problem, text) => {
+  const app = await start();
+  const { board } = useApp.getState();
+  await choose(app, { name: "odd.zip", ...problem });
+  expect(question()).toBeNull();
+  expect(result()).toContain("odd.zip");
+  expect(result()).toContain(text);
+  expect(useApp.getState().board).toBe(board);
+});
+
+test("a cancelled file window changes nothing, and the older copies have a button", async () => {
+  const app = await start();
+  await choose(app, null);
+  expect(question()).toBeNull();
+  expect(result()).toBe("");
+  expect(app.backend.startedAtCopies).toBe(false);
+
+  app.backend.chosen = ready(other);
+  await app.user.click(screen.getByRole("button", { name: "Import an older copy" }));
+  expect(app.backend.startedAtCopies).toBe(true);
+  expect(question()).toBeTruthy();
+});
+
+test("notes that expired since the file was saved do not come back to Recently deleted", async () => {
+  const app = await start(null);
+  const deleted = [1, Date.now()].map((deletedAt, index) => ({
+    ...{ note: { ...other.notes[0]!, id: `gone-${index}` }, deletedAt, arrows: [] },
+  }));
+  await choose(app, ready({ ...other, deleted }));
+  await app.user.click(screen.getByRole("button", { name: "Replace" }));
+  expect(Object.keys(useApp.getState().board.deleted)).toEqual(["gone-1"]);
+});
+
+test("a second arrow between two notes is left out", () => {
+  const arrow = other.arrows[0]!;
+  const arrows = [arrow, { ...arrow, id: "yx", from: "y", to: "x" }, { ...arrow, id: "xx", to: "x" }];
+  expect(toFile(fromImport({ ...other, arrows })).arrows).toEqual([arrow]);
+});
+
+test("when the notes could not be opened there is no way to import", async () => {
+  const backend = fakeBackend({ status: "unreadable", path: "p", message: "in use" });
+  render(<App />);
+  await act(() => openBoard(backend));
+  expect(screen.queryByRole("button", { name: /Settings|Import/, hidden: true })).toBeNull();
 });

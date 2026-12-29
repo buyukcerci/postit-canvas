@@ -16,6 +16,13 @@ export interface Saved {
   backupProblem: string | null;
 }
 
+/** A file that the user has chosen for an import, with what is in it. */
+export type ChosenImport = { name: string } & (
+  | { status: "ready"; board: BoardFile; savedAt: number | null }
+  | { status: "newer" | "damaged" | "foreign" | "tooLarge" }
+  | { status: "unreadable"; message: string }
+);
+
 export interface Settings {
   /** Without a choice the app follows the system. */
   look: Look | null;
@@ -46,6 +53,13 @@ export interface Backend {
    * when the user has cancelled. Rejects with a message when it could not be written.
    */
   exportBoard(board: BoardFile): Promise<string | null>;
+  /**
+   * Asks for a file and reads it, or gives null when the user has cancelled. With `olderCopy`
+   * the user starts at the copies that the app has made. Rejects when there are none.
+   */
+  chooseImport(olderCopy: boolean): Promise<ChosenImport | null>;
+  /** Keeps a copy of the board next to the older ones. Rejects with a message when that fails. */
+  keepCopy(board: BoardFile): Promise<void>;
 }
 
 export const tauriBackend: Backend = {
@@ -65,4 +79,6 @@ export const tauriBackend: Backend = {
   endApp: () => getCurrentWindow().destroy(),
   exportBoard: (board) =>
     invoke("export_board", { board, utcOffsetMinutes: -new Date().getTimezoneOffset() }),
+  chooseImport: (olderCopy) => invoke("choose_import", { olderCopy }),
+  keepCopy: (board) => invoke("keep_copy", { board }),
 };

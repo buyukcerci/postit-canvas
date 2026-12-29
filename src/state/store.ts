@@ -56,6 +56,13 @@ export interface TransferResult {
   failed: boolean;
 }
 
+/** The content of a file, while the user decides what to do with it. */
+export interface PendingImport {
+  name: string;
+  board: Board;
+  savedAt: number | null;
+}
+
 /** "close" is the close button of the window, "quit" ends the app in any case. */
 export type Leaving = "close" | "quit";
 
@@ -83,6 +90,9 @@ export interface AppState {
   /** A file is being exported or imported, or the user is choosing one. */
   isTransferring: boolean;
   transferResult: TransferResult | null;
+  pendingImport: PendingImport | null;
+  /** Why the import that the user has asked for did not happen. */
+  importProblem: string | null;
 }
 
 export const initialState: AppState = {
@@ -101,6 +111,8 @@ export const initialState: AppState = {
   explainTray: false,
   isTransferring: false,
   transferResult: null,
+  pendingImport: null,
+  importProblem: null,
 };
 
 export const useApp = create<AppState>()(() => initialState);
@@ -311,7 +323,7 @@ export function deleteSelection(): void {
   );
   if (!changed) return;
   let text;
-  if (notes.length > 0) text = notes.length === 1 ? "Note deleted" : `${notes.length} notes deleted`;
+  if (notes.length > 0) text = notes.length === 1 ? "Note deleted" : `${countNotes(notes.length)} deleted`;
   else if (groups.length > 0) text = "Group deleted, its notes are still there";
   else text = arrows.length === 1 ? "Arrow deleted" : `${arrows.length} arrows deleted`;
   set({ toast: { text, canUndo: true } });
@@ -373,6 +385,18 @@ function expandFor(board: Board, noteId: string): Board {
   return groupId ? changeGroup(board, groupId, { collapsed: false }) : board;
 }
 
+/** Puts the board of a file in the place of everything. */
+export function replaceBoard(imported: Board): void {
+  set({ editing: null, selection: new Set() });
+  commit({ action: "import" }, () => dropExpired({ ...imported }, Date.now()));
+  const text = `Your notes are replaced with ${countNotes(Object.keys(imported.notes).length)} from the file`;
+  set({ toast: { text, canUndo: true } });
+}
+
+export function countNotes(count: number): string {
+  return count === 1 ? "1 note" : `${count} notes`;
+}
+
 export function groupSelection(): void {
   const notes = selectedNoteIds(get());
   if (notes.length === 0) return;
@@ -381,7 +405,7 @@ export function groupSelection(): void {
   commit({ action: "group" }, (board) => createGroup(board, id, "New group", notes));
   startEditing(id);
   if (moved > 0) {
-    const text = `${moved === 1 ? "1 note" : `${moved} notes`} left another group for this one`;
+    const text = `${countNotes(moved)} left another group for this one`;
     set({ toast: { text, canUndo: true } });
   }
 }
@@ -397,10 +421,9 @@ export function groupTag(tag: string): string | null {
   }
   if (groupId) select([groupId]);
 
-  const notes = (count: number) => (count === 1 ? "1 note" : `${count} notes`);
-  let text = added > 0 ? `Grouped ${notes(added)} tagged "${tag}".` : "Nothing to add.";
+  let text = added > 0 ? `Grouped ${countNotes(added)} tagged "${tag}".` : "Nothing to add.";
   if (elsewhere > 0) {
-    text += ` ${notes(elsewhere)} ${elsewhere === 1 ? "stays" : "stay"} in another group.`;
+    text += ` ${countNotes(elsewhere)} ${elsewhere === 1 ? "stays" : "stay"} in another group.`;
   }
   set({ toast: { text, canUndo: added > 0 } });
   return groupId;

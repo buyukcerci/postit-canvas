@@ -524,6 +524,57 @@ check("notes can be exported to a zip file", async (t) => {
   assert.equal(existsSync(`${path}.unfinished`), false);
 });
 
+check("an exported file and an older copy can be imported", async (t) => {
+  const app = await t.open();
+  const { page } = app;
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const question = page.getByRole("dialog", { name: "Import notes" });
+  await addNoteAt(page, 450, 300, "In the file");
+  await openSettings(page);
+  await button("Export").click();
+  const path = join(t.dataDir, "copy.zip");
+  app.windowMessage("choose-file", path);
+  await page.getByText(path).waitFor();
+  await button("Close").click();
+
+  await note(page, "In the file").click();
+  await page.keyboard.press("Delete");
+  await addNoteAt(page, 700, 500, "Only here");
+  await openSettings(page);
+  await button("Import").click();
+  app.windowMessage("choose-file", path);
+  await question.getByText("has 1 note, saved on").waitFor();
+  await button("Replace").click();
+  await note(page, "In the file").waitFor();
+  await expectCount(page, ".note", 1);
+  await expectCount(page, "dialog[open]", 0);
+  await page.keyboard.press("Control+z");
+  await note(page, "Only here").waitFor();
+  await expectCount(page, ".note", 1);
+
+  // The copy from right before the import. Its name alone is enough in the folder
+  // where the file window starts.
+  const copies = readdirSync(join(t.dataDir, "backups"))
+    .filter((name) => name.startsWith("before-import-"))
+    .sort();
+  assert.match(readFileSync(join(t.dataDir, "backups", copies.at(-1)), "utf8"), /Only here/);
+  await note(page, "Only here").click();
+  await page.keyboard.press("Delete");
+  await openSettings(page);
+  await button("Import an older copy").click();
+  app.windowMessage("choose-file", copies.at(-1));
+  await question.getByText(copies.at(-1)).waitFor();
+  await button("Replace").click();
+  await note(page, "Only here").waitFor();
+
+  writeFileSync(path, "PK, but not a zip file");
+  await openSettings(page);
+  await button("Import").click();
+  app.windowMessage("choose-file", path);
+  await page.getByText("The file is damaged.").waitFor();
+  await expectCount(page, ".note", 1);
+});
+
 check("saved notes survive a crash", async ({ open, dataDir }) => {
   const first = await open();
   await addNoteAt(first.page, 450, 300, "Before the crash");

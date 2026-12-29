@@ -1,5 +1,6 @@
-import { useApp, type TransferResult } from "../state/store";
-import { toFile } from "./boardFile";
+import { replaceBoard, useApp, type TransferResult } from "../state/store";
+import type { ChosenImport } from "./backend";
+import { fromImport, toFile } from "./boardFile";
 import { backend } from "./session";
 
 /** One at a time: while the user chooses a file, the page may still take clicks. */
@@ -20,4 +21,59 @@ export function exportNotes(): Promise<void> {
       return { text: "The export did not work.", detail: String(error), failed: true };
     }
   });
+}
+
+/** Lets the user choose a file. When there are notes in it, the next step is the question what to do with them. */
+export function chooseImport(olderCopy: boolean): Promise<void> {
+  return transfer(async () => {
+    try {
+      const chosen = await backend.chooseImport(olderCopy);
+      if (!chosen) return null;
+      if (chosen.status !== "ready") return explain(chosen);
+      const { name, savedAt } = chosen;
+      const pendingImport = { name, savedAt, board: fromImport(chosen.board) };
+      useApp.setState({ pendingImport, importProblem: null });
+      return null;
+    } catch (error) {
+      return { text: "Nothing was imported.", detail: String(error), failed: true };
+    }
+  });
+}
+
+function explain(file: Exclude<ChosenImport, { status: "ready" }>): TransferResult {
+  const reasons = {
+    newer: "It comes from a newer version of Postit Canvas. Install that version to import it.",
+    damaged: "The file is damaged.",
+    foreign: "This is not a file with notes from Postit Canvas.",
+    tooLarge: "The file is far too large for notes.",
+  };
+  const reason = file.status === "unreadable" ? file.message : reasons[file.status];
+  return { text: "Nothing was imported.", detail: `${file.name}: ${reason}`, failed: true };
+}
+
+export function cancelImport(): void {
+  useApp.setState({ pendingImport: null, importProblem: null });
+}
+
+/**
+ * Brings the notes of the chosen file onto the canvas. Before that the present
+ * notes are kept as a copy; without it nothing changes. True when it is done.
+ */
+export async function importNotes(): Promise<boolean> {
+  const { pendingImport, isTransferring, board } = useApp.getState();
+  if (!pendingImport || isTransferring) return false;
+  useApp.setState({ isTransferring: true, importProblem: null });
+  try {
+    await backend.keepCopy(toFile(board));
+  } catch (error) {
+    useApp.setState({ importProblem: String(error) });
+    return false;
+  } finally {
+    useApp.setState({ isTransferring: false });
+  }
+  // The user can still cancel while the copy is being written.
+  if (useApp.getState().pendingImport !== pendingImport) return false;
+  cancelImport();
+  replaceBoard(pendingImport.board);
+  return true;
 }

@@ -1,21 +1,50 @@
 //! Export and import: the notes file in a zip file, at a place that the user chooses.
 
+use std::collections::HashMap;
+use std::fs::File;
 use std::io::{self, Cursor, Read, Write};
 use std::path::Path;
 
+use serde::Serialize;
+use serde::de::IgnoredAny;
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset, macros::format_description};
+use zip::result::ZipError;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::board::{self, BoardFile, Content};
-use crate::storage::write_whole;
+use crate::storage::{copy_time, unix_millis, write_whole};
 
 /// The file in the zip file, with the same name and format as in the data folder.
 const NOTES_FILE: &str = "board.json";
 
 /// Far more than anybody writes. It keeps a file from filling the memory.
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// What is in a file that the user wants to import.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Import {
+    Ready {
+        board: BoardFile,
+        /// In milliseconds since 1970.
+        saved_at: Option<i64>,
+    },
+    /// Written by a newer version of the app.
+    Newer,
+    Damaged,
+    /// Not a file of this app.
+    Foreign,
+    TooLarge,
+    Unreadable {
+        message: String,
+    },
+}
 
 /// The date is the one on the clock of the user, who sees it.
 pub fn suggested_name(now: OffsetDateTime) -> String {
@@ -34,7 +63,7 @@ pub fn local_time(utc_offset_minutes: i32) -> OffsetDateTime {
 pub fn export(board: &BoardFile, path: &Path, now: OffsetDateTime) -> Result<(), String> {
     let bytes = pack(board, now).map_err(|error| error.to_string())?;
     // An export that cannot be imported would be found out when it is too late.
-    if unpack(&bytes).as_ref() != Some(board) {
+    if !matches!(read(&bytes), Import::Ready { board: read, .. } if read == *board) {
         return Err("the notes are too large, or two items have the same id".into());
     }
     write_whole(path, &bytes).map_err(|error| format!("{}: {error}", path.display()))
@@ -61,15 +90,88 @@ fn pack(board: &BoardFile, now: OffsetDateTime) -> io::Result<Vec<u8>> {
     Ok(zip.finish()?.into_inner())
 }
 
-fn unpack(bytes: &[u8]) -> Option<BoardFile> {
-    let mut zip = ZipArchive::new(Cursor::new(bytes)).ok()?;
-    let mut text = Vec::new();
-    let file = zip.by_name(NOTES_FILE).ok()?;
-    file.take(MAX_BYTES + 1).read_to_end(&mut text).ok()?;
-    match board::read(&text) {
-        Content::Good(board) if text.len() as u64 <= MAX_BYTES => Some(board),
-        _ => None,
+/// Reads an exported zip file or a plain notes file. Nothing is written anywhere.
+pub fn open(path: &Path) -> Import {
+    let mut bytes = Vec::new();
+    let modified = File::open(path).and_then(|file| {
+        let modified = file.metadata()?.modified();
+        file.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
+        Ok(modified.ok())
+    });
+    let modified = match modified {
+        Ok(modified) => modified.map(OffsetDateTime::from),
+        Err(error) => {
+            return Import::Unreadable {
+                message: error.to_string(),
+            };
+        }
+    };
+    match read(&bytes) {
+        // Only an export knows by itself when it was saved. An older copy has it in its name.
+        Import::Ready {
+            board,
+            saved_at: None,
+        } => {
+            let name = path.file_name().and_then(|name| name.to_str());
+            let saved_at = name.and_then(copy_time).or(modified).map(unix_millis);
+            Import::Ready { board, saved_at }
+        }
+        import => import,
     }
+}
+
+fn read(bytes: &[u8]) -> Import {
+    if bytes.len() as u64 > MAX_BYTES {
+        return Import::TooLarge;
+    }
+    // Every zip file starts with this, whatever its name is.
+    if !bytes.starts_with(b"PK") {
+        return read_notes(bytes, None);
+    }
+    let Ok(mut zip) = ZipArchive::new(Cursor::new(bytes)) else {
+        return Import::Damaged;
+    };
+    let saved_at = export_time(zip.comment());
+    let file = match zip.by_name(NOTES_FILE) {
+        Ok(file) => file,
+        Err(ZipError::FileNotFound) => return Import::Foreign,
+        Err(_) => return Import::Damaged,
+    };
+    let mut text = Vec::new();
+    // The size that the zip file gives for the content can be wrong, so it does not count.
+    match file.take(MAX_BYTES + 1).read_to_end(&mut text) {
+        Ok(size) if size as u64 > MAX_BYTES => Import::TooLarge,
+        Ok(_) => read_notes(&text, saved_at),
+        Err(_) => Import::Damaged,
+    }
+}
+
+fn read_notes(text: &[u8], saved_at: Option<i64>) -> Import {
+    match board::read(text) {
+        Content::Good(board) => Import::Ready { board, saved_at },
+        Content::Newer => Import::Newer,
+        Content::Damaged if looks_like_notes(text) => Import::Damaged,
+        Content::Damaged => Import::Foreign,
+    }
+}
+
+/// Tells a damaged notes file from a file that never was one.
+fn looks_like_notes(text: &[u8]) -> bool {
+    match serde_json::from_slice::<HashMap<String, IgnoredAny>>(text) {
+        Ok(fields) => fields.contains_key("version") && fields.contains_key("notes"),
+        // Cut off, for example. The app always writes the version first.
+        Err(_) => {
+            let start = text.iter().filter(|byte| !byte.is_ascii_whitespace());
+            start.take(11).eq(br#"{"version":"#)
+        }
+    }
+}
+
+/// The time in the comment that `pack` has written.
+fn export_time(comment: &[u8]) -> Option<i64> {
+    let time = str::from_utf8(comment).ok()?.rsplit(' ').next()?;
+    let time = OffsetDateTime::parse(time, &Rfc3339).ok()?;
+    Some(unix_millis(time))
 }
 
 #[cfg(test)]
@@ -169,5 +271,128 @@ mod tests {
         twice.notes[1].id = twice.notes[0].id.clone();
         assert!(export(&twice, &path, NOW).is_err());
         assert!(!path.exists());
+    }
+
+    fn zip_with(name: &str, content: &[u8]) -> Vec<u8> {
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(content).unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn an_export_comes_back_whole_and_with_its_time() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("renamed by the user.zip");
+        export(&sample(), &path, NOW).unwrap();
+        assert_eq!(
+            open(&path),
+            Import::Ready {
+                board: sample(),
+                saved_at: Some(unix_millis(NOW))
+            }
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn plain_files_and_older_copies_of_both_versions_can_be_imported() {
+        let dir = TempDir::new().unwrap();
+        let v1 = include_bytes!("../../src/storage/sample-board-v1.json");
+        let v2 = include_bytes!("../../src/storage/sample-board.json");
+        let copy_time = unix_millis(datetime!(2026-12-01 08:15:30.250 UTC));
+        let modified = datetime!(2026-11-11 11:11 UTC);
+        for (content, arrows) in [(&v1[..], None), (&v2[..], Some(board::Side::Right))] {
+            for (name, time) in [
+                ("board.json", unix_millis(modified)),
+                ("board-2026-12-01T08-15-30-250Z.json", copy_time),
+                ("before-import-2026-12-01T08-15-30-250Z.json", copy_time),
+            ] {
+                let path = dir.path().join(name);
+                fs::write(&path, content).unwrap();
+                let file = File::options().write(true).open(&path).unwrap();
+                file.set_modified(modified.into()).unwrap();
+                drop(file);
+                let Import::Ready { board, saved_at } = open(&path) else {
+                    panic!("{name} cannot be imported");
+                };
+                assert_eq!(saved_at, Some(time));
+                assert_eq!(board.version, 2);
+                assert_eq!(board.notes.len(), 2);
+                assert_eq!(board.arrows[0].from_side, arrows);
+            }
+        }
+        // Packed by the user, without the time of an export.
+        let Import::Ready { board, saved_at } = read(&zip_with("board.json", v1)) else {
+            panic!("the zip file cannot be imported");
+        };
+        assert_eq!((board.notes.len(), saved_at), (2, None));
+    }
+
+    #[test]
+    fn a_damaged_file_is_told_from_one_of_another_program() {
+        let notes = serde_json::to_vec(&sample()).unwrap();
+        let export = pack(&sample(), NOW).unwrap();
+        let mut flipped = export.clone();
+        flipped[60] ^= 0xff;
+        let pretty = include_bytes!("../../src/storage/sample-board.json");
+        for damaged in [
+            &notes[..notes.len() / 2],
+            &pretty[..200],
+            br#"{"version":2,"notes":[{"id":"a"}],"groups":[],"arrows":[],"deleted":[]}"#,
+            &export[..export.len() / 2],
+            &flipped,
+            &zip_with("board.json", &notes[..notes.len() - 1]),
+        ] {
+            assert_eq!(read(damaged), Import::Damaged);
+        }
+        for foreign in [
+            &b""[..],
+            b"Dear diary",
+            b"[1, 2]",
+            br#"{"name":"some-package","version":"1.0.0"}"#,
+            &zip_with("notes.txt", b"hello"),
+            &zip_with("other/board.json", &notes),
+            &zip_with("board.json", b"\x89PNG"),
+        ] {
+            assert_eq!(read(foreign), Import::Foreign);
+        }
+    }
+
+    #[test]
+    fn a_file_of_a_newer_version_is_called_that() {
+        let newer = br#"{"version":3,"cards":[]}"#;
+        assert_eq!(read(newer), Import::Newer);
+        assert_eq!(read(&zip_with("board.json", newer)), Import::Newer);
+    }
+
+    #[test]
+    fn a_small_zip_file_cannot_fill_the_memory() {
+        let mut huge = br#"{"version":2,"notes":[],"groups":[],"arrows":[],"deleted":[]}"#.to_vec();
+        huge.resize(MAX_BYTES as usize + 1, b' ');
+        assert_eq!(read(&huge), Import::TooLarge);
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        zip.start_file("board.json", options).unwrap();
+        zip.write_all(&huge).unwrap();
+        let mut packed = zip.finish().unwrap().into_inner();
+        assert!(packed.len() < 1024 * 1024);
+        assert_eq!(read(&packed), Import::TooLarge);
+
+        // The same with a wrong size in the list at the end of the zip file.
+        let entry = packed
+            .windows(4)
+            .rposition(|four| four == b"PK\x01\x02")
+            .unwrap();
+        packed[entry + 24..entry + 28].copy_from_slice(&100u32.to_le_bytes());
+        assert!(!matches!(read(&packed), Import::Ready { .. }));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_gives_the_reason() {
+        let dir = TempDir::new().unwrap();
+        for path in [dir.path().join("gone.zip"), dir.path().to_path_buf()] {
+            assert!(matches!(open(&path), Import::Unreadable { message } if !message.is_empty()));
+        }
     }
 }

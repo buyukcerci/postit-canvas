@@ -1,4 +1,4 @@
-import type { Backend, Loaded, Settings } from "../storage/backend";
+import type { Backend, ChosenImport, Loaded, Settings } from "../storage/backend";
 import type { BoardFile } from "../storage/boardFile";
 
 /** Everything that needs no waiting has happened after this. */
@@ -21,6 +21,11 @@ export function fakeBackend(loaded: Loaded = { status: "ready", board: null, not
     hidden: false,
     hasTray: false,
     settings: { look: null, closeToTray: true, trayExplained: false } as Settings,
+    /** The file that the user picks for an import, and whether the older copies were offered. */
+    chosen: null as ChosenImport | null,
+    startedAtCopies: null as boolean | null,
+    copies: [] as BoardFile[],
+    copyProblem: null as string | null,
     async load() {
       return fake.loaded;
     },
@@ -56,6 +61,15 @@ export function fakeBackend(loaded: Loaded = { status: "ready", board: null, not
       if (fake.problem) throw fake.problem;
       if (fake.exportPath) fake.exported = structuredClone(board);
       return fake.exportPath;
+    },
+    async chooseImport(olderCopy: boolean) {
+      if (fake.problem) throw fake.problem;
+      fake.startedAtCopies = olderCopy;
+      return fake.chosen;
+    },
+    async keepCopy(board: BoardFile) {
+      if (fake.copyProblem) throw fake.copyProblem;
+      fake.copies.push(structuredClone(board));
     },
     /** What the X of the window does. */
     async clickClose() {

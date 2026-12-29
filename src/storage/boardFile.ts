@@ -36,6 +36,22 @@ export function fromFile(file: BoardFile): Board {
   });
 }
 
+/**
+ * The board in a file that somebody may have changed by hand. The app draws and
+ * removes at most one arrow between two notes, so there must not be a second one.
+ */
+export function fromImport(file: BoardFile): Board {
+  const board = fromFile(file);
+  const connected = new Set<string>();
+  const arrows = Object.values(board.arrows).filter(({ from, to }) => {
+    const pair = JSON.stringify([from, to].sort());
+    if (from === to || connected.has(pair)) return false;
+    connected.add(pair);
+    return true;
+  });
+  return { ...board, arrows: byId(arrows) };
+}
+
 function byId<T extends { id: string }>(items: T[]): Record<string, T> {
   return Object.fromEntries(items.map((item) => [item.id, item]));
 }

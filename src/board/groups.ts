@@ -90,6 +90,16 @@ export function groupAt(
   return undefined;
 }
 
+/** The box around everything that can be seen of the notes, or null when there are none. */
+export function visibleBox(board: Board, notes: Note[]): Rect | null {
+  const frames = groupFrames(board);
+  const boxes = notes.map((note) => {
+    const group = hiddenIn(board, note);
+    return group ? groupBox(group, frames.get(group.id)!) : noteRect(note);
+  });
+  return boxes.length > 0 ? boxes.reduce(union) : null;
+}
+
 /** Everything a new note or group should keep clear of. Hidden notes count, because they come back. */
 export function takenRects(board: Board): Rect[] {
   const loose = Object.values(board.notes).filter((note) => !note.groupId);

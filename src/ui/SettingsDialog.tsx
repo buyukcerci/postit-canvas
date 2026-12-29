@@ -1,13 +1,17 @@
 import type { Look } from "../look";
 import { useApp } from "../state/store";
 import { changeSettings } from "../storage/session";
-import { exportNotes } from "../storage/transfer";
+import { chooseImport, exportNotes } from "../storage/transfer";
 
 const ID = "settings";
 
 export function openSettings(): void {
   useApp.setState({ transferResult: null });
   document.querySelector<HTMLDialogElement>(`#${ID}`)?.showModal();
+}
+
+export function closeSettings(): void {
+  document.querySelector<HTMLDialogElement>(`#${ID}`)?.close();
 }
 
 export function SettingsDialog() {
@@ -72,9 +76,17 @@ function ExportAndImport() {
         <button className="button" disabled={busy} onClick={() => void exportNotes()}>
           Export
         </button>
+        <button className="button" disabled={busy} onClick={() => void chooseImport(false)}>
+          Import
+        </button>
+        <button className="button" disabled={busy} onClick={() => void chooseImport(true)}>
+          Import an older copy
+        </button>
       </div>
       <p className="transfer-hint">
-        Export saves everything on the canvas in one zip file, as a safe copy or for another computer.
+        Export saves everything on the canvas in one zip file, as a safe copy or for another
+        computer. Older copies are those that the app keeps by itself. If the name starts with
+        “before-import”, the copy was made just before an import.
       </p>
       {/* Always there, because screen readers announce only changes inside a known region. */}
       <div role="status" aria-label="Export and import">

@@ -15,6 +15,14 @@ use time::{OffsetDateTime, PrimitiveDateTime, macros::format_description};
 
 use crate::board::{self, BoardFile, Content, FORMAT_VERSION};
 
+const NEWER_FILE: &str = "the notes file was written by a newer version of the app";
+
+/// How the names of the ordinary copies start. App 0.2.0 takes every file with such a
+/// name for one of them, so the copies from before an import have another name.
+const ORDINARY: &str = "board-";
+const BEFORE_IMPORT: &str = "before-import-";
+const KEEP_BEFORE_IMPORT: time::Duration = time::Duration::days(30);
+
 const BACKUP_EVERY: time::Duration = time::Duration::minutes(2);
 
 pub struct Storage {
@@ -78,12 +86,45 @@ impl Storage {
         self.dir.join("backups")
     }
 
+    /// The folder with the older copies, when there are any.
+    pub fn copies(&self) -> Result<PathBuf, String> {
+        let dir = self.backup_dir();
+        match self.backups() {
+            Ok(backups) if backups.is_empty() => Err("There is no older copy yet.".into()),
+            Ok(_) => std::path::absolute(&dir).map_err(describe(&dir)),
+            Err(error) => Err(describe(&dir)(error)),
+        }
+    }
+
     pub fn load(&mut self) -> Loaded {
         self.load_at(OffsetDateTime::now_utc())
     }
 
     pub fn save(&mut self, board: &BoardFile) -> Result<Saved, String> {
         self.save_at(board, OffsetDateTime::now_utc())
+    }
+
+    /// Keeps a copy of the board from before an import, whatever the age of the newest one is.
+    /// It stays for a month and does not count among the ordinary ones. The board itself is
+    /// not saved. Without the right to save it there is no copy either, so whoever needs one
+    /// before a change knows that the change must not happen.
+    pub fn keep_copy(&self, board: &BoardFile) -> Result<(), String> {
+        self.keep_copy_at(board, OffsetDateTime::now_utc())
+    }
+
+    fn keep_copy_at(&self, board: &BoardFile, now: OffsetDateTime) -> Result<(), String> {
+        let bytes = self.checked(board)?;
+        let path = self.main_file();
+        if let Some(old) = read_file(&path).map_err(describe(&path))?
+            && board::read(&old) == Content::Newer
+        {
+            return Err(NEWER_FILE.into());
+        }
+        self.write_copy(BEFORE_IMPORT, &bytes, now)
+            .map_err(describe(&self.backup_dir()))?;
+        // The copy is there. That an old one could not be removed is no problem now.
+        let _ = self.remove_old_import_copies(now);
+        Ok(())
     }
 
     fn load_at(&mut self, now: OffsetDateTime) -> Loaded {
@@ -157,7 +198,8 @@ impl Storage {
         }
     }
 
-    fn save_at(&mut self, board: &BoardFile, now: OffsetDateTime) -> Result<Saved, String> {
+    /// The content for a file, if it is allowed to be written.
+    fn checked(&self, board: &BoardFile) -> Result<Vec<u8>, String> {
         if !self.may_save {
             return Err("the notes file was not opened, so it is not overwritten".into());
         }
@@ -169,7 +211,11 @@ impl Storage {
         if !matches!(board::read(&bytes), Content::Good(_)) {
             return Err("the board has two items with the same id".into());
         }
+        Ok(bytes)
+    }
 
+    fn save_at(&mut self, board: &BoardFile, now: OffsetDateTime) -> Result<Saved, String> {
+        let bytes = self.checked(board)?;
         let path = self.main_file();
         fs::create_dir_all(&self.dir).map_err(describe(&self.dir))?;
         // The file can have changed since the last save, for example because a
@@ -183,7 +229,7 @@ impl Storage {
                     }
                 }
                 Content::Newer => {
-                    return Err("the notes file was written by a newer version of the app".into());
+                    return Err(NEWER_FILE.into());
                 }
                 Content::Damaged => {
                     self.set_aside(now).map_err(describe(&path))?;
@@ -209,8 +255,15 @@ impl Storage {
         Ok(free_name)
     }
 
-    /// The older copies with the time they were made, oldest first.
+    /// The older copies of both kinds with the time they were made, oldest first.
     fn backups(&self) -> io::Result<Vec<(OffsetDateTime, PathBuf)>> {
+        let mut backups = self.copies_named(ORDINARY)?;
+        backups.append(&mut self.copies_named(BEFORE_IMPORT)?);
+        backups.sort();
+        Ok(backups)
+    }
+
+    fn copies_named(&self, start: &str) -> io::Result<Vec<(OffsetDateTime, PathBuf)>> {
         let entries = match fs::read_dir(self.backup_dir()) {
             Ok(entries) => entries,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
@@ -221,7 +274,7 @@ impl Storage {
             let path = entry?.path();
             if let Some(made) = path
                 .file_name()
-                .and_then(|name| backup_time(name.to_str()?))
+                .and_then(|name| time_in_name(name.to_str()?, start))
             {
                 backups.push((made, path));
             }
@@ -232,20 +285,37 @@ impl Storage {
 
     /// Keeps `old` as a copy, unless there is a very recent one already.
     fn back_up(&self, old: &[u8], now: OffsetDateTime) -> io::Result<()> {
-        let backups = self.backups()?;
+        let backups = self.copies_named(ORDINARY)?;
         if let Some((newest, _)) = backups.last()
             && *newest <= now
             && now - *newest < BACKUP_EVERY
         {
             return Ok(());
         }
+        self.write_copy(ORDINARY, old, now)?;
+        self.remove_old_copies(now)?;
+        self.remove_old_import_copies(now)
+    }
+
+    fn write_copy(&self, start: &str, bytes: &[u8], now: OffsetDateTime) -> io::Result<()> {
         let dir = self.backup_dir();
         fs::create_dir_all(&dir)?;
-        write_whole(&dir.join(format!("board-{}.json", file_stamp(now))), old)?;
+        write_whole(&dir.join(format!("{start}{}.json", file_stamp(now))), bytes)
+    }
 
-        let times: Vec<_> = self.backups()?;
+    fn remove_old_copies(&self, now: OffsetDateTime) -> io::Result<()> {
+        let times: Vec<_> = self.copies_named(ORDINARY)?;
         for (made, path) in &times {
             if !is_worth_keeping(*made, times.iter().map(|(time, _)| *time), now) {
+                fs::remove_file(path)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn remove_old_import_copies(&self, now: OffsetDateTime) -> io::Result<()> {
+        for (made, path) in self.copies_named(BEFORE_IMPORT)? {
+            if now - made > KEEP_BEFORE_IMPORT {
                 fs::remove_file(path)?;
             }
         }
@@ -344,16 +414,21 @@ fn file_stamp(time: OffsetDateTime) -> String {
     .expect("every part of the format exists in a full date and time")
 }
 
-fn backup_time(file_name: &str) -> Option<OffsetDateTime> {
+/// When a copy was made, from the name of its file.
+pub fn copy_time(file_name: &str) -> Option<OffsetDateTime> {
+    time_in_name(file_name, ORDINARY).or_else(|| time_in_name(file_name, BEFORE_IMPORT))
+}
+
+fn time_in_name(file_name: &str, start: &str) -> Option<OffsetDateTime> {
     let format = format_description!(
-        "board-[year]-[month]-[day]T[hour]-[minute]-[second]-[subsecond digits:3]Z.json"
+        "[year]-[month]-[day]T[hour]-[minute]-[second]-[subsecond digits:3]Z.json"
     );
-    PrimitiveDateTime::parse(file_name, format)
+    PrimitiveDateTime::parse(file_name.strip_prefix(start)?, format)
         .ok()
         .map(PrimitiveDateTime::assume_utc)
 }
 
-fn unix_millis(time: OffsetDateTime) -> i64 {
+pub fn unix_millis(time: OffsetDateTime) -> i64 {
     (time.unix_timestamp_nanos() / 1_000_000) as i64
 }
 
@@ -637,6 +712,144 @@ mod tests {
         assert!(saved.backup_problem.is_some());
         let bytes = fs::read(storage.main_file()).unwrap();
         assert_eq!(board::read(&bytes), Content::Good(board(&["x"])));
+    }
+
+    /// The names of the copies made before an import, and of all others.
+    fn copies_by_kind(storage: &Storage) -> (Vec<String>, Vec<String>) {
+        files(&storage.backup_dir())
+            .into_iter()
+            .partition(|name| name.starts_with("before-import-"))
+    }
+
+    #[test]
+    fn a_copy_can_be_kept_right_after_another_one() {
+        let (_dir, storage) = folder_with(2);
+        let saved = fs::read(storage.main_file()).unwrap();
+        let (_, ordinary) = copies_by_kind(&storage);
+        for seconds in 1..=2 {
+            let now = minutes(10) + time::Duration::seconds(seconds);
+            let content = board(&["typed just now"]);
+            storage.keep_copy_at(&content, now).unwrap();
+            let (made, copy) = storage.backups().unwrap().pop().unwrap();
+            assert_eq!(made, now);
+            assert_eq!(
+                board::read(&fs::read(copy).unwrap()),
+                Content::Good(content)
+            );
+        }
+        let (kept, others) = copies_by_kind(&storage);
+        // App 0.2.0 only knows, opens and removes files with a name like that of the others.
+        assert_eq!(
+            kept,
+            [
+                "before-import-2026-12-29T12-10-01-000Z.json",
+                "before-import-2026-12-29T12-10-02-000Z.json"
+            ]
+        );
+        assert_eq!(others, ordinary);
+        assert_eq!(fs::read(storage.main_file()).unwrap(), saved);
+    }
+
+    #[test]
+    fn copies_from_before_an_import_stay_a_month_and_take_no_place_from_the_others() {
+        let (_dir, mut storage) = folder_with(1);
+        let (_plain_dir, mut plain) = folder_with(1);
+        let imports: Vec<_> = (0..15).map(|count| minutes(10 + count)).collect();
+        for now in &imports {
+            storage.keep_copy_at(&board(&["before"]), *now).unwrap();
+        }
+        // Two hours of work on every day, with a save every five minutes.
+        for day in 0..32 {
+            for save in 5..29 {
+                let now = START + time::Duration::days(day) + time::Duration::minutes(save * 5);
+                storage.save_at(&board(&["x"]), now).unwrap();
+                plain.save_at(&board(&["x"]), now).unwrap();
+                let (kept, others) = copies_by_kind(&storage);
+                let young = imports
+                    .iter()
+                    .filter(|made| now - **made <= time::Duration::days(30));
+                assert_eq!(kept.len(), young.count(), "on day {day}");
+                assert_eq!(others, files(&plain.backup_dir()));
+            }
+        }
+        assert!(copies_by_kind(&storage).0.is_empty());
+    }
+
+    #[test]
+    fn a_new_import_removes_only_copies_from_before_an_import_that_are_too_old() {
+        let (_dir, storage) = folder_with(15);
+        let (_, ordinary) = copies_by_kind(&storage);
+        // The clock was put back, so all others seem to be newer.
+        for days in [-60, -31, 0] {
+            let now = START + time::Duration::days(days);
+            storage.keep_copy_at(&board(&["x"]), now).unwrap();
+            let (kept, others) = copies_by_kind(&storage);
+            assert!(kept.contains(&format!("before-import-{}.json", file_stamp(now))));
+            assert_eq!(others, ordinary);
+        }
+        assert_eq!(copies_by_kind(&storage).0.len(), 1);
+    }
+
+    #[test]
+    fn the_newest_good_copy_opens_whichever_kind_it_is() {
+        let opened = |storage: &Storage| match reopened(storage).load_at(minutes(90)) {
+            Loaded::Ready {
+                board: Some(found),
+                notice: Some(Notice::Restored { copy_from, .. }),
+            } => (found, copy_from),
+            other => panic!("not restored: {other:?}"),
+        };
+        for content in [None, Some("{ damaged")] {
+            let (_dir, mut storage) = folder_with(2);
+            let lose_main_file = |storage: &Storage| match content {
+                None => fs::remove_file(storage.main_file()).unwrap(),
+                Some(text) => fs::write(storage.main_file(), text).unwrap(),
+            };
+            let before = board(&["before the import"]);
+            storage.keep_copy_at(&before, minutes(30)).unwrap();
+            lose_main_file(&storage);
+            assert_eq!(opened(&storage), (before, unix_millis(minutes(30))));
+
+            for (count, title) in ["imported", "later"].into_iter().enumerate() {
+                let now = minutes(40 + count as i64 * 10);
+                storage.save_at(&board(&[title]), now).unwrap();
+            }
+            lose_main_file(&storage);
+            let expected = (board(&["imported"]), unix_millis(minutes(50)));
+            assert_eq!(opened(&storage), expected);
+        }
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_kept_is_reported() {
+        let (_dir, storage) = folder_with(1);
+        fs::write(storage.backup_dir(), b"a file where the folder should be").unwrap();
+        let problem = storage
+            .keep_copy_at(&board(&["x"]), minutes(60))
+            .unwrap_err();
+        assert!(problem.contains("backups"), "{problem}");
+    }
+
+    #[test]
+    fn there_is_no_copy_when_the_app_may_not_save() {
+        let (_dir, storage) = folder_with(1);
+        // Not opened yet.
+        assert!(reopened(&storage).keep_copy(&board(&["x"])).is_err());
+        // Replaced by a newer version of the app, before or after the start.
+        fs::write(storage.main_file(), br#"{"version":99}"#).unwrap();
+        assert!(storage.keep_copy(&board(&["x"])).is_err());
+        let mut storage = reopened(&storage);
+        storage.load_at(minutes(60));
+        assert!(storage.keep_copy(&board(&["x"])).is_err());
+        assert!(!storage.backup_dir().exists());
+    }
+
+    #[test]
+    fn the_folder_with_copies_is_given_only_when_there_are_any() {
+        let (_dir, storage) = folder_with(1);
+        assert!(storage.copies().is_err());
+        let (_dir, storage) = folder_with(2);
+        assert_eq!(storage.copies().unwrap(), storage.backup_dir());
     }
 
     /// Runs only as the child process of the test below.

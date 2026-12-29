@@ -19,6 +19,7 @@ use tauri::async_runtime::channel;
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, RunEvent, State, Url, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, FilePath};
+use transfer::Import;
 use tray::{HasTray, QuitRequests};
 
 /// Puts all data of the app in another folder, for tests and trial runs.
@@ -105,6 +106,51 @@ async fn export_board(
     Ok(Some(path))
 }
 
+/// Asks for a file and reads it. Nothing is changed by that. With `older_copy` the
+/// file window starts in the folder with the copies that the app has made.
+#[tauri::command]
+async fn choose_import(
+    window: WebviewWindow,
+    storage: State<'_, SharedStorage>,
+    older_copy: bool,
+) -> Result<Option<ChosenImport>, String> {
+    let mut dialog = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Import notes")
+        .add_filter("Notes", &["zip", "json"]);
+    if older_copy {
+        let copies = lock(&storage).copies()?;
+        dialog = dialog
+            .set_title("Import an older copy")
+            .set_directory(copies);
+    }
+    let (answer, mut answered) = channel(1);
+    dialog.pick_file(move |path| drop(answer.try_send(path)));
+    let path = chosen_path(answered.recv().await)?;
+    Ok(path.map(|path| ChosenImport {
+        name: path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        import: transfer::open(&path),
+    }))
+}
+
+#[derive(Serialize)]
+struct ChosenImport {
+    name: String,
+    #[serde(flatten)]
+    import: Import,
+}
+
+/// To be called before an import. When it fails, nothing may be imported.
+#[tauri::command(async)]
+fn keep_copy(storage: State<SharedStorage>, board: BoardFile) -> Result<(), String> {
+    lock(&storage).keep_copy(&board)
+}
+
 fn chosen_path(answer: Option<Option<FilePath>>) -> Result<Option<PathBuf>, String> {
     let path = answer.flatten().map(FilePath::into_path).transpose();
     path.map_err(|error| error.to_string())
@@ -147,7 +193,9 @@ pub fn run() {
             save_settings,
             hide_to_tray,
             show_page,
-            export_board
+            export_board,
+            choose_import,
+            keep_copy
         ])
         .setup(move |app| {
             let data_dir = match &other_dir {

@@ -4,6 +4,7 @@ import { useApp } from "./state/store";
 import { CannotOpen } from "./ui/CannotOpen";
 import { CloseQuestion } from "./ui/CloseQuestion";
 import { Help } from "./ui/Help";
+import { ImportQuestion } from "./ui/ImportQuestion";
 import { Messages } from "./ui/Messages";
 import { SelectionBar } from "./ui/SelectionBar";
 import { SettingsDialog } from "./ui/SettingsDialog";
@@ -40,6 +41,7 @@ function Desk() {
       </div>
       <Help />
       <SettingsDialog />
+      <ImportQuestion />
       <TrayExplanation />
       <CloseQuestion />
     </main>

@@ -24,17 +24,19 @@ Built with [Tauri 2](https://tauri.app), React and [React Flow](https://reactflo
 
 Everything is in one file, `board.json`, in the app's data folder. On Windows that is `%APPDATA%\app.postitcanvas.desktop`. The app saves by itself, shortly after every change.
 
-- `backups\` holds older copies: the ten newest, then one per hour for a day and one per day for a month. If `board.json` is damaged or missing, the app opens the newest good copy and says so.
+- `backups\` holds older copies: the ten newest, then one per hour for a day and one per day for a month. A copy made just before an import has a name that starts with `before-import-` and stays for 30 days, however many others there are. If `board.json` is damaged or missing, the app opens the newest good copy and says so.
 - `board-damaged-….json` is a damaged file that the app found and put aside. It never deletes one.
-- To go back to an older copy yourself, close the app and put the copy in the place of `board.json`.
+- To go back to an older copy, use "Import an older copy" in the settings. If the app does not open your notes at all, close it and put the copy in the place of `board.json`.
 - The settings, such as the light or dark look, are in a file of their own, `settings.json`.
 - The file `board.json` has a format version. An older app does not open or change a file from a newer one.
 
 Set `POSTIT_CANVAS_DATA_DIR` to use another folder, for example to try something out without touching your notes.
 
-## Export
+## Export and import
 
 "Export" in the settings saves everything in one zip file at a place of your choice, as a safe copy or for another computer. The zip file holds `board.json` with the notes, groups, arrows, tags and "Recently deleted". The settings are not in it.
+
+"Import" opens such a zip file, or a plain notes file. "Import an older copy" starts in the folder with the copies that the app keeps by itself. The app shows how many notes are in the file and when they were saved, and asks before it changes anything. Replace puts them in the place of everything that is there. The app keeps a copy of the present notes first, and one Undo takes the import back.
 
 ## Closing the window
 
