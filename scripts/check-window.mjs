@@ -265,6 +265,60 @@ check("a search result moves the canvas to a note in a collapsed group", async (
   assert.ok(Math.abs(found.y + found.height / 2 - canvas.y - canvas.height / 2) < 3);
 });
 
+check("long texts are cut in the sidebar and push nothing aside", async ({ open, dataDir }) => {
+  const long = (start) => `${start}${"abcdefghij".repeat(30)}`;
+  const item = (id, title, more) => ({
+    ...{ id, x: 0, y: 0, title, body: "", tags: [], groupId: null, createdAt: 1, updatedAt: 1 },
+    ...more,
+  });
+  const board = {
+    version: 1,
+    notes: [
+      item("link", long("https://"), { tags: [long("tag")], groupId: "group" }),
+      item("words", "many words ".repeat(30), { y: 300, tags: ["short"] }),
+    ],
+    groups: [{ id: "group", name: long("group"), collapsed: false }],
+    arrows: [],
+    deleted: [{ note: item("gone", long("gone")), deletedAt: Date.now(), arrows: [] }],
+  };
+  writeFileSync(join(dataDir, "board.json"), JSON.stringify(board));
+  const { page } = await open();
+  await page.getByText("Recently deleted").click();
+  for (const size of [{ width: 1200, height: 800 }, { width: 640, height: 480 }]) {
+    await page.setViewportSize(size);
+    for (const query of ["", long("nothing")]) {
+      await page.getByRole("searchbox").fill(query);
+      const problems = await page.evaluate(() => {
+        const sidebar = document.querySelector(".sidebar").getBoundingClientRect();
+        const canvas = document.querySelector(".canvas").getBoundingClientRect();
+        const found = [];
+        if (sidebar.width !== 250) found.push(`the sidebar is ${sidebar.width} wide`);
+        if (canvas.left !== 250 || canvas.right !== innerWidth) found.push("the canvas has moved");
+        for (const element of document.querySelectorAll(".sidebar *")) {
+          const { right, width } = element.getBoundingClientRect();
+          // What is inside of a cut text may be longer.
+          const cut = element.parentElement.closest(".row-text, .is-cut");
+          if (width && right > 250 && !cut) found.push(`${element.className} ends at ${right}`);
+        }
+        for (const element of document.querySelectorAll(".sidebar .rows, .sidebar .section")) {
+          if (element.scrollWidth > element.clientWidth) found.push(`${element.className} scrolls sideways`);
+        }
+        // Counts and buttons are whole and to the right of the text that is cut.
+        for (const element of document.querySelectorAll(".row .count, .row .button")) {
+          const box = element.getBoundingClientRect();
+          if (box.width && (box.right > 250 || box.width < 5)) found.push(`${element.textContent} is hidden`);
+        }
+        return found;
+      });
+      assert.deepEqual(problems, [], `${size.width} wide, searching for "${query.slice(0, 7)}"`);
+    }
+  }
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.getByRole("searchbox").fill("");
+  await page.getByRole("button", { name: /^Restore gone/ }).click();
+  await expectCount(page, ".recently-deleted .row", 0);
+});
+
 check("the look follows the button at once and after a restart", async ({ open }) => {
   const background = (page) =>
     page.locator(".react-flow").evaluate((element) => getComputedStyle(element).backgroundColor);

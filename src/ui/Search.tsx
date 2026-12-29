@@ -64,7 +64,9 @@ export function Search() {
         }}
       />
       {found.length === 0 && query.trim() && (
-        <p className="section-hint">No title contains “{query.trim()}”.</p>
+        <p className="section-hint is-cut" title={query.trim()}>
+          No title contains “{query.trim()}”.
+        </p>
       )}
       <ul className="rows" aria-label="Found notes">
         {found.slice(0, MAX_ROWS).map((note) => {
@@ -73,8 +75,10 @@ export function Search() {
             <li key={note.id}>
               <button className="row row-button" onClick={() => choose(note)}>
                 <span className="row-text">
-                  <span className="row-title">{noteTitle(note)}</span>
-                  {group && <small>in {groupName(group)}</small>}
+                  <span className="row-title" title={noteTitle(note)}>
+                    {noteTitle(note)}
+                  </span>
+                  {group && <small title={groupName(group)}>in {groupName(group)}</small>}
                 </span>
               </button>
             </li>

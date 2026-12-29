@@ -507,6 +507,8 @@ dialog::backdrop {
   display: flex;
   flex: 0 0 250px;
   flex-direction: column;
+  /* Otherwise the longest text in it sets the width. */
+  min-width: 0;
   min-height: 0;
   border-right: 1px solid var(--line);
   background: var(--surface);
@@ -555,9 +557,24 @@ dialog::backdrop {
 .row-text {
   flex: 1;
   min-width: 0;
+}
+
+.row-text,
+.row-text small,
+.is-cut {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Only the text before the count is cut. */
+.row-text.has-count {
+  display: flex;
+  align-items: center;
+}
+
+.row-text.has-count .count {
+  flex: none;
 }
 
 .row-text small {

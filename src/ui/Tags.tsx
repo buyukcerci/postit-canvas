@@ -29,8 +29,11 @@ export function Tags() {
       <ul className="rows">
         {tags.map(({ tag, count }) => (
           <li key={tagKey(tag)} className="row">
-            <span className="row-text">
-              <span className="tag">{tag}</span> <span className="count">{count}</span>
+            <span className="row-text has-count">
+              <span className="tag" title={tag}>
+                {tag}
+              </span>{" "}
+              <span className="count">{count}</span>
             </span>
             <button
               className="button is-small"

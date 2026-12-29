@@ -22,7 +22,7 @@ export function RecentlyDeleted() {
           const days = daysLeft(deletedAt, now);
           return (
             <li key={note.id} className="row">
-              <span className="row-text" title={note.body}>
+              <span className="row-text" title={`${noteTitle(note)}\n\n${note.body}`.trim()}>
                 {noteTitle(note)}
                 <small>{days === 1 ? "last day" : `${days} days left`}</small>
               </span>

@@ -6,7 +6,9 @@ import { emptyBoard } from "./board/types";
 import {
   addNote,
   connectNotes,
+  deleteSelection,
   groupSelection,
+  renameGroup,
   select,
   stopEditing,
   toggleCollapsed,
@@ -331,6 +333,43 @@ describe("sidebar", () => {
     await user.type(screen.getByRole("searchbox"), "work");
     expect(results()).toEqual([]);
     screen.getByText("No title contains “work”.");
+  });
+
+  test("long texts are there in full, as tooltips, for the search and for screen readers", async () => {
+    const user = userEvent.setup();
+    const long = `https://example.com/${"x".repeat(300)}/end`;
+    render(<App />);
+    let id = "";
+    act(() => {
+      id = addNote({ x: 0, y: 0 });
+      writeNote(id, { title: long, body: "The text", tags: [`tag-${long}`] });
+      groupSelection();
+      renameGroup(notes()[0]!.groupId!, `group-${long}`);
+      stopEditing();
+    });
+
+    await user.type(screen.getByRole("searchbox"), "/END");
+    expect(results()).toEqual([long]);
+    const found = screen.getByRole("list", { name: "Found notes" });
+    expect(within(found).getByTitle(long).textContent).toBe(long);
+    expect(within(found).getByTitle(`group-${long}`).textContent).toBe(`in group-${long}`);
+    const [tag] = screen.getAllByTitle(`tag-${long}`);
+    expect(tag!.textContent).toBe(`tag-${long}`);
+
+    await user.clear(screen.getByRole("searchbox"));
+    await user.type(screen.getByRole("searchbox"), "missing");
+    expect(screen.getByTitle("missing").textContent).toBe("No title contains “missing”.");
+
+    act(() => {
+      select([id]);
+      deleteSelection();
+    });
+    await user.click(screen.getByText("Recently deleted"));
+    // The tooltip shows the text of the note too, as it did before.
+    const gone = screen.getByText(long, { selector: ".recently-deleted .row-text", exact: false });
+    expect(gone.title).toBe(`${long}\n\nThe text`);
+    await user.click(screen.getByRole("button", { name: `Restore ${long}` }));
+    expect(notes()).toMatchObject([{ title: long }]);
   });
 
   test("choosing a result selects the note and expands its group", async () => {
