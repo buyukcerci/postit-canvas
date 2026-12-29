@@ -216,27 +216,28 @@ check("a search result moves the canvas to a note in a collapsed group", async (
   assert.ok(Math.abs(found.y + found.height / 2 - canvas.y - canvas.height / 2) < 3);
 });
 
-check("the look follows the switch at once and after a restart", async ({ open }) => {
+check("the look follows the button at once and after a restart", async ({ open }) => {
   const background = (page) =>
     page.locator(".react-flow").evaluate((element) => getComputedStyle(element).backgroundColor);
-  const looks = { true: "rgb(31, 30, 27)", false: "rgb(244, 242, 237)" };
+  const looks = { dark: "rgb(31, 30, 27)", light: "rgb(244, 242, 237)" };
+  const lookButton = (page) => page.getByRole("button", { name: /^Switch to the/ });
+  // The button names the look that a click gives.
+  const offered = async (page) =>
+    (await lookButton(page).getAttribute("aria-label")).includes("dark") ? "dark" : "light";
+  const shown = async (page) => ((await offered(page)) === "dark" ? "light" : "dark");
 
   const first = await open();
-  const lookSwitch = first.page.getByRole("switch", { name: "Dark mode" });
-  const atStart = await lookSwitch.getAttribute("aria-checked");
-  assert.equal(await background(first.page), looks[atStart], "it starts like the system");
+  assert.equal(await background(first.page), looks[await shown(first.page)], "it starts like the system");
   // Twice, so that the look after the restart is once the other one than the system has.
   let app = first;
   for (let round = 0; round < 2; round++) {
-    const button = app.page.getByRole("switch", { name: "Dark mode" });
-    const wanted = (await button.getAttribute("aria-checked")) === "true" ? "false" : "true";
-    await button.click();
+    const wanted = await offered(app.page);
+    await lookButton(app.page).click();
     assert.equal(await background(app.page), looks[wanted]);
     await app.close();
     app = await open();
     assert.equal(await background(app.page), looks[wanted], "it is remembered");
-    const restarted = app.page.getByRole("switch", { name: "Dark mode" });
-    assert.equal(await restarted.getAttribute("aria-checked"), wanted);
+    assert.equal(await shown(app.page), wanted);
   }
 
   // The dots move and grow with the canvas.

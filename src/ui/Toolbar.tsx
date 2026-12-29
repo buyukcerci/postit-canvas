@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import { useCanvasView } from "../canvas/useCanvasView";
 import { addNote, redo, undo, useApp } from "../state/store";
 import { useLook } from "../look";
 import { changeSettings } from "../storage/session";
 import { openHelp } from "./Help";
+import { FitIcon, GearIcon, HelpIcon, MoonIcon, SunIcon } from "./icons";
 import { openSettings } from "./SettingsDialog";
 
 export function Toolbar() {
@@ -20,16 +22,16 @@ export function Toolbar() {
       <TravelButton name="Redo" keys="Ctrl+Y" step="future" onClick={redo} />
       <span className="spacer" />
       <SaveState />
-      <button className="button" title="Show everything (Ctrl+0)" onClick={view.showAll}>
-        Show all
-      </button>
-      <LookSwitch />
-      <button className="button" title="Settings" onClick={openSettings}>
-        Settings
-      </button>
-      <button className="button" title="Shortcuts (?)" aria-label="Shortcuts" onClick={openHelp}>
-        ?
-      </button>
+      <IconButton name="Show everything" keys="Ctrl+0" onClick={view.showAll}>
+        <FitIcon />
+      </IconButton>
+      <LookButton />
+      <IconButton name="Settings" onClick={openSettings}>
+        <GearIcon />
+      </IconButton>
+      <IconButton name="Shortcuts" keys="?" onClick={openHelp}>
+        <HelpIcon />
+      </IconButton>
     </header>
   );
 }
@@ -53,21 +55,34 @@ function TravelButton(props: {
   );
 }
 
-function LookSwitch() {
-  const look = useLook();
+function IconButton(props: {
+  name: string;
+  keys?: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
   return (
     <button
-      className="button switch"
-      role="switch"
-      aria-checked={look === "dark"}
-      title="Switch between the light and the dark look"
-      onClick={() => void changeSettings({ look: look === "dark" ? "light" : "dark" })}
+      className="icon-button"
+      aria-label={props.name}
+      title={props.keys ? `${props.name} (${props.keys})` : props.name}
+      onClick={props.onClick}
     >
-      <span className="switch-label">Dark mode</span>
-      <span className="switch-track">
-        <span className="switch-knob" />
-      </span>
+      {props.children}
     </button>
+  );
+}
+
+/** Its icon and name are the look that a click gives. */
+function LookButton() {
+  const next = useLook() === "dark" ? "light" : "dark";
+  return (
+    <IconButton
+      name={`Switch to the ${next} look`}
+      onClick={() => void changeSettings({ look: next })}
+    >
+      {next === "dark" ? <MoonIcon /> : <SunIcon />}
+    </IconButton>
   );
 }
 

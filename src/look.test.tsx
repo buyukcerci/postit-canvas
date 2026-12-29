@@ -11,24 +11,26 @@ import { systemLook } from "./test/setup";
 async function start(backend = fakeBackend()) {
   render(<App />);
   await act(() => openBoard(backend));
-  return { backend, toggle: screen.getByRole("switch", { name: "Dark mode" }) };
+  return { backend, toggle: screen.getByRole("button", { name: /^Switch to the/ }) };
 }
-const isOn = (toggle: HTMLElement) => toggle.getAttribute("aria-checked") === "true";
+/** The button names the look that a click gives. */
+const isDark = (toggle: HTMLElement) =>
+  toggle.getAttribute("aria-label") === "Switch to the light look";
 
 test("without a choice the app follows the system", async () => {
   window.matchMedia = systemLook("dark");
   const { backend, toggle } = await start();
-  expect(isOn(toggle)).toBe(true);
+  expect(isDark(toggle)).toBe(true);
   expect(document.documentElement.dataset.look).toBeUndefined();
   expect(backend.settings.look).toBeNull();
 });
 
-test("the switch works at once, is stored, and is neither a step for undo nor a save", async () => {
+test("the button works at once, is stored, and is neither a step for undo nor a save", async () => {
   const user = userEvent.setup();
   const { backend, toggle } = await start();
   const { board, past } = useApp.getState();
   await user.click(toggle);
-  expect(isOn(toggle)).toBe(true);
+  expect(isDark(toggle)).toBe(true);
   expect(document.documentElement.dataset.look).toBe("dark");
   expect(backend.settings.look).toBe("dark");
   await user.click(toggle);

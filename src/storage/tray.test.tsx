@@ -47,7 +47,7 @@ test("while a note is open, keys that miss it do nothing to the canvas", async (
   const { user } = await start();
   await user.keyboard("n");
   await user.keyboard("Open");
-  await user.click(screen.getByRole("switch", { name: "Dark mode" }));
+  await user.click(screen.getByRole("button", { name: "Switch to the dark look" }));
   await user.keyboard("n{Backspace}{Delete}");
   const { board, editing } = useApp.getState();
   expect(Object.values(board.notes)).toMatchObject([{ title: "Open" }]);

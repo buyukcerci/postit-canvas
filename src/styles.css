@@ -817,48 +817,35 @@ dialog::backdrop {
   border-radius: 7px;
 }
 
-/* The switch between the light and the dark look */
+/* The icons at the right end of the toolbar */
 
-.switch {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.icon-button {
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--ink-soft);
+  cursor: pointer;
 }
 
-.switch-track {
-  display: flex;
-  width: 30px;
-  height: 17px;
-  padding: 2px;
-  border: 1px solid var(--ink-soft);
-  border-radius: 9px;
+.icon-button:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
 }
 
-.switch-knob {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--ink-soft);
-}
-
-.switch[aria-checked="true"] .switch-track {
-  justify-content: flex-end;
-  border-color: var(--accent);
-}
-
-.switch[aria-checked="true"] .switch-knob {
-  background: var(--accent);
-}
-
-/* A narrow window needs the room; the switch keeps its name for screen readers. */
-@media (width < 760px) {
-  .switch-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
+.icon {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* Settings */
