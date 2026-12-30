@@ -492,6 +492,7 @@ h5.text-heading {
   padding: 0 2px;
   overflow: hidden;
   font-size: 14px;
+  font-weight: 600;
   line-height: 42px;
   text-align: center;
   text-overflow: ellipsis;
@@ -501,6 +502,7 @@ h5.text-heading {
 .photo-title.is-empty {
   color: var(--photo-ink-soft);
   font-size: 12px;
+  font-weight: 400;
 }
 
 input.photo-title {
@@ -513,6 +515,7 @@ input.photo-title {
 
 .photo ::placeholder {
   color: var(--photo-ink-soft);
+  font-weight: 400;
 }
 
 .photo-corner {
@@ -566,6 +569,7 @@ input.photo-title {
   max-height: 8vh;
   padding: 1vmin 0 0;
   overflow: hidden;
+  font-weight: 600;
   text-align: center;
   overflow-wrap: anywhere;
 }
