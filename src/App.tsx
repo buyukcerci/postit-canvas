@@ -3,6 +3,7 @@ import { Canvas } from "./canvas/Canvas";
 import { useApp } from "./state/store";
 import { CannotOpen } from "./ui/CannotOpen";
 import { CloseQuestion } from "./ui/CloseQuestion";
+import { FormatBar } from "./ui/FormatBar";
 import { Help } from "./ui/Help";
 import { ImportQuestion } from "./ui/ImportQuestion";
 import { Messages } from "./ui/Messages";
@@ -36,6 +37,7 @@ function Desk() {
         <div className="stage">
           <Canvas />
           <SelectionBar />
+          <FormatBar />
           <Toast />
         </div>
       </div>

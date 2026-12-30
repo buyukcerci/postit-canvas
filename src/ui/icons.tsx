@@ -46,3 +46,42 @@ export const HelpIcon = () => (
     <path d="M12 18.8v.1" strokeWidth="2.4" />
   </Icon>
 );
+
+export const BoldIcon = () => (
+  <Icon>
+    <path d="M7.5 5h5.2a3.4 3.4 0 0 1 0 6.8H7.5zM7.5 11.8h6a3.6 3.6 0 0 1 0 7.2h-6z" strokeWidth="2.4" />
+  </Icon>
+);
+
+export const ItalicIcon = () => (
+  <Icon>
+    <path d="M10.5 5H17M7 19h6.5M14 5l-4 14" />
+  </Icon>
+);
+
+export const StrikeIcon = () => (
+  <Icon>
+    <path d="M4 12h16M16.5 8c-.4-1.9-2-3-4.4-3-2.6 0-4.4 1.3-4.4 3.3 0 1.8 1.3 2.8 4.3 3.7M7.2 15.8c.4 2 2.2 3.2 4.8 3.2 2.8 0 4.7-1.4 4.7-3.6 0-1.4-.7-2.5-2.2-3.4" />
+  </Icon>
+);
+
+export const HeadingIcon = () => (
+  <Icon>
+    <path d="M6.5 5v14M17.5 5v14M6.5 12h11" />
+  </Icon>
+);
+
+export const ListIcon = () => (
+  <Icon>
+    <path d="M10 6.5h10M10 12h10M10 17.5h10" />
+    <path d="M5 6.5v.1M5 12v.1M5 17.5v.1" strokeWidth="2.8" />
+  </Icon>
+);
+
+export const ChecklistIcon = () => (
+  <Icon>
+    <path d="M13 7h7M13 17h7" />
+    <path d="M4 7l1.8 1.8L9.5 5" />
+    <rect x="4.2" y="14.2" width="5.3" height="5.3" rx="1" />
+  </Icon>
+);

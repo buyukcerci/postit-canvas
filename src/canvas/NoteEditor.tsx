@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { addTags } from "../board/text";
 import type { Note } from "../board/types";
 import { stopEditing, useApp, writeNote, type EditField } from "../state/store";
+import { fieldIsGone, onTextKeyDown } from "./textField";
 
 /** The note while it is being written. Every keystroke goes straight to the board, so there is nothing to lose. */
 export function NoteEditor({ note, field }: { note: Note; field: EditField }) {
@@ -15,6 +16,7 @@ export function NoteEditor({ note, field }: { note: Note; field: EditField }) {
     input.focus({ preventScroll: true });
     input.setSelectionRange(input.value.length, input.value.length);
   }, [field]);
+  useEffect(() => fieldIsGone, []);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const done = event.key === "Escape" || (event.key === "Enter" && (event.ctrlKey || event.metaKey));
@@ -50,6 +52,7 @@ export function NoteEditor({ note, field }: { note: Note; field: EditField }) {
         placeholder="Write something…"
         value={note.body}
         onChange={(event) => writeNote(note.id, { body: event.target.value })}
+        onKeyDown={onTextKeyDown}
       />
       <TagInput note={note} />
     </article>

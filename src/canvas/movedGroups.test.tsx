@@ -5,7 +5,8 @@ import { App } from "../App";
 import { createNote, putNote } from "../board/board";
 import { createGroup, groupFrames } from "../board/groups";
 import { emptyBoard } from "../board/types";
-import { select, undo, useApp } from "../state/store";
+import { select, startEditing, undo, useApp } from "../state/store";
+import { drag } from "../test/drag";
 
 /** The view, 1200 x 800 here, in the numbers of the canvas. */
 function view() {
@@ -55,5 +56,27 @@ test("the view stays when the group can still be seen", async () => {
   open(1, 0.4);
   const before = view();
   await addFarNote();
+  expect(view()).toEqual(before);
+});
+
+test("the bar for formats makes room below a note in a group that the view has followed", async () => {
+  open(4, 1);
+  await addFarNote();
+  const { x, y } = useApp.getState().board.notes.far!;
+  // The note is at the lower edge of the view, where the bar will be.
+  const bottom = () => (y + 200 - view().y) * (800 / view().height);
+  const place = view();
+  drag(document.querySelector(".react-flow__pane")!, { x: 600, y: 400 }, { x: 600, y: 400 + 790 - (y + 200 - place.y) });
+  expect(bottom()).toBeGreaterThan(736);
+
+  act(() => startEditing("far", "body"));
+  expect(screen.getByRole("toolbar", { name: "Format" })).toBeTruthy();
+  expect(bottom()).toBeLessThan(736);
+  expect(x).toBeGreaterThanOrEqual(view().x);
+  // Writing changes the board, and the view does not go back to the moved group.
+  const before = view();
+  await userEvent.setup().keyboard("a");
+  await userEvent.setup().click(screen.getByRole("button", { name: "List" }));
+  expect(useApp.getState().board.notes.far!.body).toBe("- a");
   expect(view()).toEqual(before);
 });

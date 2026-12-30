@@ -1,0 +1,73 @@
+import { useReactFlow } from "@xyflow/react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { noteRect } from "../board/geometry";
+import type { Format } from "../board/markupEdits";
+import { format, useFormats } from "../canvas/textField";
+import { useApp } from "../state/store";
+import { BoldIcon, ChecklistIcon, HeadingIcon, ItalicIcon, ListIcon, StrikeIcon } from "./icons";
+
+const buttons: { format: Format; name: string; keys?: string; icon: ReactNode }[] = [
+  { format: "bold", name: "Bold", keys: "Ctrl+B", icon: <BoldIcon /> },
+  { format: "italic", name: "Italic", keys: "Ctrl+I", icon: <ItalicIcon /> },
+  { format: "strike", name: "Strikethrough", icon: <StrikeIcon /> },
+  { format: "heading", name: "Heading", icon: <HeadingIcon /> },
+  { format: "list", name: "List", icon: <ListIcon /> },
+  { format: "check", name: "Checklist", icon: <ChecklistIcon /> },
+];
+
+const MARGIN = 12;
+
+/** The formats for the text of a note, in the place of the selection bar while the text is being written. */
+export function FormatBar() {
+  const formats = useFormats();
+  const id = useApp((state) => state.editing?.id);
+  return id && formats ? <Bar noteId={id} formats={formats} /> : null;
+}
+
+function Bar({ noteId, formats }: { noteId: string; formats: Format[] }) {
+  const root = useRef<HTMLDivElement>(null);
+  const flow = useReactFlow();
+
+  // The bar must not lie on the note, where the tags and the last lines are.
+  useEffect(() => {
+    const makeRoom = () => {
+      const note = useApp.getState().board.notes[noteId];
+      if (!note || !root.current) return;
+      const { x, y, zoom } = flow.getViewport();
+      const canvas = document.querySelector(".canvas")!.getBoundingClientRect();
+      const rect = noteRect(note);
+      const bottom = canvas.top + y + (rect.y + rect.height) * zoom;
+      const hidden = bottom + MARGIN - root.current.getBoundingClientRect().top;
+      if (hidden > 0) void flow.setViewport({ x, y: y - hidden, zoom });
+    };
+    // Text that moves away under a pressed mouse button would be selected.
+    if (!document.querySelector("textarea:active")) return makeRoom();
+    window.addEventListener("pointerup", makeRoom, { capture: true, once: true });
+    return () => window.removeEventListener("pointerup", makeRoom, { capture: true });
+  }, [noteId, flow]);
+
+  return (
+    <div
+      ref={root}
+      className="selection-bar format-bar"
+      role="toolbar"
+      aria-label="Format"
+      // The text field keeps the keyboard and its selection.
+      onMouseDown={(event) => event.preventDefault()}
+    >
+      {buttons.map(({ format: name, ...button }) => (
+        <button
+          key={name}
+          className="icon-button"
+          tabIndex={-1}
+          aria-label={button.name}
+          aria-pressed={formats.includes(name)}
+          title={button.keys ? `${button.name} (${button.keys})` : button.name}
+          onClick={() => format(name)}
+        >
+          {button.icon}
+        </button>
+      ))}
+    </div>
+  );
+}

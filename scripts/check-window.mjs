@@ -149,6 +149,264 @@ check("Enter opens the selected note even when it was moved out of the view", as
   assert.equal(await page.getByLabel("Title", { exact: true }).inputValue(), "Away and back");
 });
 
+check("a note is written with the format buttons, and shows the finished look", async ({ open }) => {
+  const { page } = await open();
+  const bar = page.getByRole("toolbar", { name: "Format" });
+  const button = (name) => bar.getByRole("button", { name, exact: true });
+  const text = page.getByLabel("Text", { exact: true });
+  const selection = () =>
+    text.evaluate((field) => field.value.slice(field.selectionStart, field.selectionEnd));
+  const box = (selector) => page.locator(selector).boundingBox();
+
+  // In the smallest window and at its lower edge, where the bar would cover the note.
+  await page.setViewportSize({ width: 640, height: 480 });
+  await page.mouse.dblclick(500, 460);
+  await page.keyboard.type("Plan");
+  assert.equal(await bar.count(), 0);
+  const field = await text.boundingBox();
+  await page.mouse.click(field.x + 40, field.y + 10);
+  await bar.waitFor();
+  const place = await box(".format-bar");
+  assert.ok(place.y >= (await box(".note")).y + (await box(".note")).height, "the note is above the bar");
+  assert.ok(place.x + place.width <= (await box(".react-flow__controls")).x, "the zoom buttons are free");
+  assert.ok(place.x >= (await box(".canvas")).x);
+
+  await page.keyboard.type("şu ışık");
+  await page.keyboard.press("Shift+Home");
+  await button("Bold").click();
+  assert.equal(await text.inputValue(), "**şu ışık**");
+  assert.equal(await selection(), "şu ışık");
+  // The bar hears of a change a moment after the text field has it.
+  const expectBold = (isOn) => bar.locator(`[aria-label="Bold"][aria-pressed="${isOn}"]`).waitFor();
+  await expectBold(true);
+  await page.keyboard.press("Control+i");
+  assert.equal(await text.inputValue(), "***şu ışık***");
+  // The text field itself takes back one click after the other.
+  for (const before of ["**şu ışık**", "şu ışık"]) {
+    await page.keyboard.press("Control+z");
+    assert.equal(await text.inputValue(), before);
+  }
+  await page.keyboard.press("Control+y");
+  assert.equal(await text.inputValue(), "**şu ışık**");
+
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Enter");
+  await button("Checklist").click();
+  await page.keyboard.type("süt");
+  await page.keyboard.press("Enter");
+  assert.equal(await text.inputValue(), "**şu ışık**\n- [ ] süt\n- [ ] ");
+  await page.keyboard.press("Enter");
+  assert.equal(await text.inputValue(), "**şu ışık**\n- [ ] süt\n");
+  await page.keyboard.press("Control+z");
+  assert.equal(await text.inputValue(), "**şu ışık**\n- [ ] süt\n- [ ] ");
+  await page.keyboard.press("Control+y");
+
+  // Ctrl+B ends the bold, and Enter goes past the closing signs. Ctrl+Z takes that back at once.
+  await page.keyboard.press("Control+b");
+  await page.keyboard.type("koyu");
+  await page.keyboard.press("Control+b");
+  await expectBold(false);
+  await page.keyboard.type(" ince ");
+  assert.match(await text.inputValue(), /\n\*\*koyu\*\* ince $/);
+  await button("Italic").click();
+  await page.keyboard.type("son");
+  await page.keyboard.press("Enter");
+  assert.match(await text.inputValue(), / ince \*son\*\n$/);
+  await page.keyboard.press("Control+z");
+  assert.match(await text.inputValue(), / ince \*son\*$/);
+  await page.keyboard.press("Control+y");
+
+  // Italic with quotes, and Enter in an empty format that is in another one.
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Control+i");
+  await page.keyboard.type('"merhaba"');
+  await page.keyboard.press("Control+i");
+  await page.keyboard.type(" son ");
+  await page.keyboard.press("Control+b");
+  await page.keyboard.type("a ");
+  await page.keyboard.press("Control+i");
+  await page.keyboard.press("Enter");
+  assert.match(await text.inputValue(), /\n\*"merhaba"\* son \*\*a\*\* \n$/);
+  // One step takes back all of the Enter.
+  await page.keyboard.press("Control+z");
+  assert.match(await text.inputValue(), / son \*\*a \*\*\*\*$/);
+  await page.keyboard.press("Control+y");
+
+  // A long text goes along with the cursor, and stays where it is when a button is clicked.
+  for (let line = 0; line < 12; line++) await page.keyboard.type(`line ${line}\n`);
+  assert.ok(await text.evaluate((field) => field.scrollTop + field.clientHeight > field.scrollHeight - 5));
+  await text.evaluate((field) => (field.scrollTop = 30));
+  await button("Heading").click();
+  assert.equal(await text.evaluate((field) => field.scrollTop), 30);
+
+  await page.keyboard.press("Escape");
+  await expectCount(page, ".format-bar", 0);
+  assert.equal(await page.locator(".note strong").first().innerText(), "şu ışık");
+  assert.equal(await page.locator(".note li").innerText(), "süt");
+});
+
+check("the cursor stays in view in a long list, also after Enter and Ctrl+Z", async ({ open }) => {
+  const { page } = await open();
+  const bar = page.getByRole("toolbar", { name: "Format" });
+  const text = page.getByLabel("Text", { exact: true });
+  /** Where the line with the cursor is in the field. No line here is long enough to be wrapped. */
+  const cursor = () =>
+    text.evaluate((field) => {
+      const height = parseFloat(getComputedStyle(field).lineHeight);
+      const line = field.value.slice(0, field.selectionEnd).split("\n").length - 1;
+      const top = line * height - field.scrollTop;
+      return { line, top, bottom: top + height, field: field.clientHeight, scroll: field.scrollTop };
+    });
+  const expectCursor = async (inView, when) => {
+    const place = await cursor();
+    const isInView = place.top > -2 && place.bottom < place.field + 2;
+    assert.equal(isInView, inView, `${when}: ${JSON.stringify(place)}`);
+    return place;
+  };
+  /** Puts the cursor at the end of a line, and then scrolls. */
+  const goTo = (line, scroll) =>
+    text.evaluate(
+      (field, [line, scroll]) => {
+        const end = field.value.split("\n").slice(0, line + 1).join("\n").length;
+        field.setSelectionRange(end, end);
+        field.scrollTop = scroll;
+      },
+      [line, scroll],
+    );
+
+  await page.mouse.dblclick(700, 300);
+  await page.keyboard.type("Shopping");
+  await page.keyboard.press("Enter");
+  await bar.getByRole("button", { name: "Checklist", exact: true }).click();
+  for (let item = 1; item <= 12; item++) {
+    await page.keyboard.type(`item ${item}`);
+    await page.keyboard.press("Enter");
+    await expectCursor(true, `after Enter in item ${item}`);
+  }
+  const last = await cursor();
+  assert.ok(last.line === 12 && last.scroll > 50, "the list is longer than the field");
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+y");
+  await expectCursor(true, "after Ctrl+Z and Ctrl+Y at the end");
+
+  // In the middle, with the cursor in the last line that can be seen.
+  await goTo(0, 0);
+  const { bottom, field } = await cursor();
+  const lowest = Math.floor(field / bottom) - 1;
+  await goTo(lowest, 0);
+  await expectCursor(true, "in the lowest line");
+  await page.keyboard.press("Enter");
+  assert.equal((await expectCursor(true, "after Enter in the lowest line")).line, lowest + 1);
+  await text.evaluate((field) => (field.scrollTop = field.scrollHeight));
+  await expectCursor(false, "scrolled away before Ctrl+Z");
+  await page.keyboard.press("Control+z");
+  await expectCursor(true, "after Ctrl+Z of an Enter");
+
+  // The buttons never scroll, even when the cursor is out of view.
+  for (const name of ["Bold", "Italic", "Strikethrough", "Heading", "List", "Checklist"]) {
+    for (const [line, scroll] of [[0, 90], [11, 0]]) {
+      await goTo(line, scroll);
+      await expectCursor(false, `before ${name}`);
+      await bar.getByRole("button", { name, exact: true }).click();
+      assert.equal((await cursor()).scroll, scroll, `${name} leaves the scroll position alone`);
+      await page.keyboard.press("Control+z");
+      await expectCursor(true, `after Ctrl+Z of ${name}`);
+    }
+  }
+
+  // With items of several lines, typing tells whether the cursor was in view: it scrolls if not.
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  const scroll = () => text.evaluate((field) => field.scrollTop);
+  for (let item = 0; item < 6; item++) {
+    const words = `${item ? "" : "- [ ] "}item ${item} with a text that is far too long for a single line of the note`;
+    await page.keyboard.type(words);
+    await page.keyboard.press("Enter");
+    const before = await scroll();
+    await page.keyboard.type("a");
+    assert.equal(Math.round(await scroll()), Math.round(before), `in view after the long item ${item}`);
+    await page.keyboard.press("Backspace");
+  }
+  assert.ok((await scroll()) > 100);
+  for (const [line, top] of [[1, 0], [2, 0], [3, 20], [1, 200]]) {
+    await goTo(line, top);
+    await page.keyboard.press("Enter");
+    const before = await scroll();
+    await page.keyboard.type("a");
+    assert.equal(Math.round(await scroll()), Math.round(before), `in view after Enter in line ${line}`);
+  }
+});
+
+check("checklists are ticked on the canvas, at every zoom level", async ({ open, dataDir }) => {
+  const item = { x: 300, y: 200, tags: [], groupId: null, createdAt: 1, updatedAt: 1 };
+  const lines = Array.from({ length: 20 }, (_, index) => `\nline ${index}`).join("");
+  const body = `- [ ] süt\n- [x] ışık${lines}`;
+  const notes = [{ id: "list", title: "List", body, ...item }];
+  writeFileSync(
+    join(dataDir, "board.json"),
+    JSON.stringify({ version: 1, notes, groups: [], arrows: [], deleted: [] }),
+  );
+  const { page, close } = await open();
+  const boxes = page.locator(".text-box");
+  const isTicked = () => boxes.evaluateAll((all) => all.map((box) => box.checked));
+  const clickBox = async (index) => {
+    const { x, y, width, height } = await boxes.nth(index).boundingBox();
+    await page.mouse.click(x + width / 2, y + height / 2);
+  };
+  await boxes.first().waitFor();
+  assert.deepEqual(await isTicked(), [false, true]);
+
+  const zoom = () =>
+    page.locator(".react-flow__viewport").evaluate((view) => new DOMMatrix(getComputedStyle(view).transform).a);
+  const levels = [];
+  for (const [key, times] of [["", 1], ["Control+=", 4], ["Control+-", 12]]) {
+    for (let press = 0; key && press < times; press++) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(200);
+    }
+    levels.push(await zoom());
+    await clickBox(0);
+    assert.deepEqual(await isTicked(), [true, true], `ticked at zoom ${levels.at(-1)}`);
+    await expectCount(page, ".react-flow__node.selected, .note.is-editing", 0);
+    await clickBox(0);
+    assert.deepEqual(await isTicked(), [false, true]);
+    await expectCount(page, ".note.is-editing", 0);
+  }
+  assert.ok(levels[1] > 1.5 && levels[2] < 0.3, `zoom levels ${levels}`);
+  await page.keyboard.press("Control+0");
+  await page.waitForTimeout(500);
+
+  // Pulling at a box moves nothing. Every other part of the note is there to drag it.
+  const place = () => note(page, "List").boundingBox();
+  const start = await place();
+  const { x, y } = await boxes.first().boundingBox();
+  await drag(page, { x: x + 5, y: y + 5 }, { x: x + 80, y: y + 60 });
+  assert.deepEqual(await place(), start);
+  const text = await page.getByText("ışık").boundingBox();
+  await drag(page, { x: text.x + 5, y: text.y + 5 }, { x: text.x + 65, y: text.y + 45 });
+  const moved = await place();
+  assert.ok(Math.abs(moved.x - start.x - 60) < 4 && Math.abs(moved.y - start.y - 40) < 4);
+
+  // The wheel scrolls the text, because the drag has selected the note.
+  await page.mouse.wheel(0, 100);
+  await page.waitForTimeout(300);
+  assert.ok((await page.locator(".note-body").evaluate((element) => element.scrollTop)) > 0);
+  await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(300);
+
+  await clickBox(1);
+  assert.deepEqual(await isTicked(), [false, false]);
+  await page.keyboard.press("Control+z");
+  assert.deepEqual(await isTicked(), [false, true]);
+  await clickBox(0);
+  await page.getByText("ışık").dblclick();
+  assert.equal(await page.getByLabel("Text", { exact: true }).inputValue(), body.replace("[ ]", "[x]"));
+  await close();
+  const saved = JSON.parse(readFileSync(join(dataDir, "board.json"), "utf8"));
+  assert.equal(saved.version, 2);
+  assert.equal(saved.notes[0].body, body.replace("[ ]", "[x]"));
+});
+
 check("undo, redo and Recently deleted work", async ({ open }) => {
   const first = await open();
   await addNoteAt(first.page, 600, 300, "Come back");

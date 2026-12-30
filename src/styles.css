@@ -937,6 +937,18 @@ dialog::backdrop {
   stroke-linejoin: round;
 }
 
+/* The formats, while a note is being written */
+
+.format-bar {
+  gap: 2px;
+  padding: 6px;
+}
+
+.icon-button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
 /* Settings */
 
 .setting {

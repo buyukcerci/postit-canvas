@@ -24,7 +24,10 @@ const size = { offsetWidth: 1200, offsetHeight: 800 };
 for (const [name, value] of Object.entries(size)) {
   Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get: () => value });
 }
-HTMLElement.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 800);
+HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+  // The bar lies at the bottom of the canvas and must not seem to cover all of it.
+  return this.matches(".format-bar") ? new DOMRect(490, 736, 220, 46) : new DOMRect(0, 0, 1200, 800);
+};
 globalThis.DOMRect ??= class {
   constructor(
     public x = 0,
