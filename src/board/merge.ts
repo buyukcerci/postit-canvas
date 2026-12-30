@@ -16,7 +16,8 @@ export interface Merge {
 }
 
 /**
- * Adds what is in `file` but not on the board, and changes nothing that is there.
+ * Adds what is in `file` but not on the board, and changes nothing that is there. Only
+ * a group that has no room for its added notes moves.
  * A note counts as there when its title, text and tags are the same, wherever it is.
  */
 export function addBoard(board: Board, file: Board, newId: () => string, now: number): Merge {
@@ -72,7 +73,8 @@ export function addBoard(board: Board, file: Board, newId: () => string, now: nu
     // In the order of the file: of several equal notes, the next import of the file then
     // finds the same one for each, and with it the arrows that are there already.
     const inOrder = added.map((id) => [id, placed.notes[id]!]);
-    next = { ...placed, notes: { ...others, ...Object.fromEntries(inOrder) } };
+    const present = Object.keys(others).map((id) => [id, placed.notes[id]!]);
+    next = { ...placed, notes: Object.fromEntries([...present, ...inOrder]) };
   }
 
   const arrows = missingArrows(next, imported, ids, freeId);

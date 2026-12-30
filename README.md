@@ -38,7 +38,7 @@ Set `POSTIT_CANVAS_DATA_DIR` to use another folder, for example to try something
 
 "Import" opens such a zip file, or a plain notes file. "Import an older copy" starts in the folder with the copies that the app keeps by itself. The app shows how many notes are in the file and when they were saved, and asks before it changes anything:
 
-- Add keeps everything on the canvas and brings in what is missing. A note with the same title, text and tags is skipped, and one that was changed comes in as a second note. Nothing is covered: when a place is taken, the added notes move together to a free one.
+- Add keeps everything on the canvas and brings in what is missing. A note with the same title, text and tags is skipped, and one that was changed comes in as a second note. Nothing is covered: when a place is taken, the added notes move together to a free one. A group on the canvas that has no room for its added notes moves with them to the nearest free place.
 - Replace puts them in the place of everything that is there, also in "Recently deleted".
 
 The app keeps a copy of the present notes first, for 30 days, and one Undo takes the import back.

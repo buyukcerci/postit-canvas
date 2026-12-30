@@ -117,6 +117,41 @@ export function nearestPlace(
   return undefined;
 }
 
+/** A part of the canvas that may go on without an end. Its edges do not belong to it. */
+export interface Area {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Of all places that are in none of the areas the closest one to `wanted`. */
+export function closestOutside(wanted: Point, areas: Area[]): Point | undefined {
+  // The closest place is straight above, below or beside, or else on a left or right edge.
+  const lines = [...new Set([wanted.x, ...areas.flatMap(({ left, right }) => [left, right])])]
+    .filter(Number.isFinite)
+    .sort((a, b) => Math.abs(a - wanted.x) - Math.abs(b - wanted.x));
+  let closest: Point | undefined;
+  let distance = Infinity;
+  for (const x of lines) {
+    const across = Math.abs(x - wanted.x);
+    if (across >= distance) break;
+    const inWay = areas.filter(({ left, right }) => left < x && x < right);
+    let [up, down] = [wanted.y, wanted.y];
+    for (const { top, bottom } of inWay.sort((a, b) => a.top - b.top)) {
+      if (top < down && down < bottom) down = bottom;
+    }
+    for (const { top, bottom } of inWay.sort((a, b) => b.bottom - a.bottom)) {
+      if (top < up && up < bottom) up = top;
+    }
+    for (const y of [down, up]) {
+      const length = Math.hypot(across, y - wanted.y);
+      if (length < distance) [closest, distance] = [{ x, y }, length];
+    }
+  }
+  return closest;
+}
+
 /** The box with some space on every side. */
 export function padded({ x, y, width, height }: Rect, space: number): Rect {
   return { x: x - space, y: y - space, width: width + 2 * space, height: height + 2 * space };

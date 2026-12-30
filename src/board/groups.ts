@@ -1,5 +1,6 @@
 import {
   centerOf,
+  closestOutside,
   contains,
   findFreeSpot,
   GAP,
@@ -137,59 +138,219 @@ export function createGroup(board: Board, id: string, name: string, noteIds: str
   return withoutEmptyGroups(setGroup({ ...board, groups }, members, id));
 }
 
-/** Adds notes to a group. A note that lies elsewhere moves to a free place next to the others in it. */
+/**
+ * Adds notes to a group. A note that lies elsewhere moves to a free place next to the
+ * others in it. A group without room for them moves as a whole to where there is some.
+ */
 export function addToGroup(board: Board, groupId: string, noteIds: string[]): Board {
-  const added = noteIds.filter((id) => board.notes[id] && board.notes[id].groupId !== groupId);
-  const frame = groupFrames(board).get(groupId);
-  if (!frame || added.length === 0) return board;
-
+  const added = newIn(board, groupId, noteIds);
+  if (added.length === 0) return board;
   const next = withoutEmptyGroups(setGroup(board, added, groupId));
-  const outside = added.filter(
-    // Dropped on a collapsed group, a note must not end up on top of the hidden ones.
-    (id) => board.groups[groupId]!.collapsed || !contains(frame, centerOf(noteRect(board.notes[id]!))),
-  );
-  if (outside.length === 0) return next;
+  const staying = new Set(findStaying(board, next, groupId, added));
+  const arriving = added.filter((id) => !staying.has(id));
+  if (arriving.length === 0) return next;
 
-  const columns = Math.max(1, Math.floor((frame.width - 2 * FRAME_PADDING + GAP) / (NOTE_WIDTH + GAP)));
-  const size = gridSize(outside.length, Math.min(columns, outside.length));
-  const start = placeBeside(withoutNotes(next, outside), groupId, size);
-  const notes = { ...next.notes };
-  gridPlaces(start, outside.length, columns).forEach((place, index) => {
-    const id = outside[index]!;
-    notes[id] = { ...notes[id]!, ...place };
+  const space = spaceAround(withoutNotes(next, arriving), groupId);
+  const columns = columnsIn(groupFrames(board).get(groupId)!);
+  const places =
+    placeTogether(space, arriving.length, columns) ?? placeOneByOne(space, arriving.length);
+  if (places) return withPlaces(next, arriving, places);
+
+  const size = gridSize(arriving.length, columns);
+  const moves = sidesOf(space, size).map((start) => {
+    const grown = union(space.frame, framed({ ...start, ...size }));
+    return { start, shift: shiftToRoom(grown, space.others) };
   });
-  return { ...next, notes };
+  const length = ({ x, y }: Point) => Math.hypot(x, y);
+  const { start, shift } = moves.reduce((best, move) =>
+    length(move.shift) < length(best.shift) ? move : best,
+  );
+  const joined = withPlaces(next, arriving, gridPlaces(start, arriving.length, columns));
+  return moveGroup(joined, groupId, shift);
 }
 
-/**
- * A free place for more notes of a group. It is right beside the frame where the
- * frame can grow without reaching anything else, or else the closest free place.
- */
-function placeBeside(board: Board, groupId: string, size: { width: number; height: number }): Point {
-  const frame = groupFrames(board).get(groupId)!;
-  const own = notesOf(board, groupId);
-  const others = takenRects(withoutNotes(board, own.map((note) => note.id)));
+/** Adds notes that the user has dropped on a group. In an open one they stay where they are. */
+export function dropIntoGroup(board: Board, groupId: string, noteIds: string[]): Board {
+  const added = newIn(board, groupId, noteIds);
+  if (!board.groups[groupId]?.collapsed) {
+    return added.length > 0 ? withoutEmptyGroups(setGroup(board, added, groupId)) : board;
+  }
+  let next = board;
+  for (const id of added) {
+    const joined = withoutEmptyGroups(setGroup(next, [id], groupId));
+    const places = placeTogether(spaceAround(withoutNotes(joined, [id]), groupId), 1, 1);
+    // Together they move the group once, and not each on its own.
+    if (!places) return addToGroup(board, groupId, added);
+    next = withPlaces(joined, [id], places);
+  }
+  return next;
+}
+
+/** Those of the notes that are not in the group yet. */
+function newIn(board: Board, groupId: string, noteIds: string[]): string[] {
+  if (!board.groups[groupId]) return [];
+  return noteIds.filter((id) => board.notes[id] && board.notes[id].groupId !== groupId);
+}
+
+/** The added notes that lie in the frame already and do not make it reach anything else. */
+function findStaying(before: Board, after: Board, groupId: string, added: string[]): string[] {
+  // Dropped on a collapsed group, a note must not end up on top of the hidden ones.
+  if (before.groups[groupId]!.collapsed) return [];
+  const { frame, others } = spaceAround(withoutNotes(after, added), groupId);
+  let grown = frame;
+  return added.filter((id) => {
+    const rect = noteRect(before.notes[id]!);
+    const wider = union(grown, framed(rect));
+    if (!contains(frame, centerOf(rect)) || reachesMore(frame, wider, others)) return false;
+    grown = wider;
+    return true;
+  });
+}
+
+type Size = Pick<Rect, "width" | "height">;
+
+/** A group and everything else that takes up space. */
+export interface Space {
+  frame: Rect;
+  members: Rect[];
+  others: Rect[];
+}
+
+export function spaceAround(board: Board, groupId: string): Space {
+  const members = notesOf(board, groupId);
+  return {
+    frame: groupFrames(board).get(groupId)!,
+    members: members.map(noteRect),
+    others: takenRects(withoutNotes(board, members.map((note) => note.id))),
+  };
+}
+
+/** What reaches into the frame already is no reason against a larger one. */
+function reachesMore(frame: Rect, grown: Rect, others: Rect[]): boolean {
+  return others.some((rect) => overlaps(rect, grown) && !overlaps(rect, frame));
+}
+
+/** The places right beside the notes of the group: below, right, left and above. */
+function sidesOf({ frame }: Space, size: Size): Point[] {
   const left = frame.x + FRAME_PADDING;
   const top = frame.y + FRAME_HEADER;
-  const below = { x: left, y: frame.y + frame.height - FRAME_PADDING + GAP };
-  const sides = [
-    below,
+  return [
+    { x: left, y: frame.y + frame.height - FRAME_PADDING + GAP },
     { x: frame.x + frame.width - FRAME_PADDING + GAP, y: top },
     { x: left - GAP - size.width, y: top },
     { x: left, y: top - GAP - size.height },
   ];
-  const isClear = (at: Point) => {
-    const added = { ...at, ...size };
-    const grown = union(frame, framed(added));
-    // What reaches into the frame already is no reason against a side.
-    return !others.some(
-      (rect) => overlaps(rect, added) || (overlaps(rect, grown) && !overlaps(rect, frame)),
-    );
-  };
+}
+
+/** Added notes lie in a grid that is as wide as the group. */
+function columnsIn(frame: Rect): number {
+  return Math.max(1, Math.floor((frame.width - 2 * FRAME_PADDING + GAP) / (NOTE_WIDTH + GAP)));
+}
+
+function placeTogether(space: Space, count: number, columns: number): Point[] | undefined {
+  const start = placeBeside(space, gridSize(count, columns));
+  return start && gridPlaces(start, count, columns);
+}
+
+function placeOneByOne(space: Space, count: number): Point[] | undefined {
+  const size = { width: NOTE_WIDTH, height: NOTE_HEIGHT };
+  const places: Point[] = [];
+  let next = space;
+  while (places.length < count) {
+    const place = placeBeside(next, size);
+    if (!place) return undefined;
+    places.push(place);
+    next = withMember(next, place);
+  }
+  return places;
+}
+
+export function withMember({ frame, members, others }: Space, place: Point): Space {
+  const rect = noteRect(place);
+  return { frame: union(frame, framed(rect)), members: [...members, rect], others };
+}
+
+/**
+ * A free place for more notes of a group. It is right beside the frame where the frame
+ * can grow without reaching anything else, or else the closest place where it can.
+ */
+function placeBeside(space: Space, size: Size): Point | undefined {
+  const sides = sidesOf(space, size);
+  return sides.find((at) => isClear(space, { ...at, ...size })) ?? findRoom(space, size, sides[0]!);
+}
+
+/** Whether something new in the group covers nothing else, and its frame reaches nothing else. */
+function isClear({ frame, others }: Space, added: Rect): boolean {
   return (
-    sides.find(isClear) ??
-    findFreeSpot(size, below, [...others, ...own.map(noteRect)])
+    !others.some((rect) => overlaps(rect, added)) &&
+    !reachesMore(frame, union(frame, framed(added)), others)
   );
+}
+
+/** A place in the group near `wanted` where something new fits, or nothing when the group is closed in. */
+export function findRoom(space: Space, size: Size, wanted: Point): Point | undefined {
+  const closest = closestRoom(space, size, wanted);
+  if (!closest) return undefined;
+  // Half a note apart looks tidier than close along the edge of something.
+  const spot = findFreeSpot(size, wanted, [...space.others, ...space.members]);
+  return isClear(space, { ...spot, ...size }) ? spot : closest;
+}
+
+function closestRoom(
+  { frame, members, others }: Space,
+  { width, height }: Size,
+  wanted: Point,
+): Point | undefined {
+  const space = GAP / 2;
+  const covering = [...members, ...others].map((rect) => ({
+    left: rect.x - space - width,
+    top: rect.y - space - height,
+    right: rect.x + rect.width + space,
+    bottom: rect.y + rect.height + space,
+  }));
+  // From somewhere on, the frame reaches what lies beside it, and from there on always.
+  const reaching = others
+    .filter((rect) => !overlaps(rect, frame))
+    .map((rect) => {
+      const isRight = rect.x >= frame.x + frame.width;
+      const isLeft = rect.x + rect.width <= frame.x;
+      const isBelow = rect.y >= frame.y + frame.height;
+      const isAbove = rect.y + rect.height <= frame.y;
+      return {
+        left: isRight ? rect.x - FRAME_PADDING - width : -Infinity,
+        right: isLeft ? rect.x + rect.width + FRAME_PADDING : Infinity,
+        top: isBelow ? rect.y - FRAME_PADDING - height : -Infinity,
+        bottom: isAbove ? rect.y + rect.height + FRAME_HEADER : Infinity,
+      };
+    });
+  return closestOutside(wanted, [...covering, ...reaching]);
+}
+
+/** The shortest way for a frame to a place where nothing else is in it. In whole numbers, like all moves. */
+export function shiftToRoom(frame: Rect, others: Rect[]): Point {
+  const areas = others.map((rect) => ({
+    left: Math.floor(rect.x - GAP - frame.x - frame.width),
+    top: Math.floor(rect.y - GAP - frame.y - frame.height),
+    right: Math.ceil(rect.x + rect.width + GAP - frame.x),
+    bottom: Math.ceil(rect.y + rect.height + GAP - frame.y),
+  }));
+  // There is always a place: beside everything.
+  return closestOutside({ x: 0, y: 0 }, areas)!;
+}
+
+export function moveGroup(board: Board, groupId: string, shift: Point): Board {
+  const moved = notesOf(board, groupId).map(
+    (note) => [note.id, { ...note, x: note.x + shift.x, y: note.y + shift.y }] as const,
+  );
+  return { ...board, notes: { ...board.notes, ...Object.fromEntries(moved) } };
+}
+
+function withPlaces(board: Board, noteIds: string[], places: Point[]): Board {
+  const notes = { ...board.notes };
+  noteIds.forEach((id, index) => {
+    notes[id] = { ...notes[id]!, ...places[index]! };
+  });
+  return { ...board, notes };
 }
 
 /** Takes notes out of their groups. One that would still lie in the frame moves out of it. */
@@ -292,12 +453,7 @@ function gather(board: Board, noteIds: string[]): Board {
   };
   const place = findFreeSpot(size, wanted, taken);
   const start = { x: place.x + FRAME_PADDING, y: place.y + FRAME_HEADER };
-  const notes = { ...board.notes };
-  gridPlaces(start, noteIds.length, columns).forEach((at, index) => {
-    const id = noteIds[index]!;
-    notes[id] = { ...notes[id]!, ...at };
-  });
-  return { ...board, notes };
+  return withPlaces(board, noteIds, gridPlaces(start, noteIds.length, columns));
 }
 
 function withoutNotes(board: Board, noteIds: string[]): Board {
@@ -312,9 +468,9 @@ function setGroup(board: Board, noteIds: string[], groupId: string | null): Boar
   return { ...board, notes };
 }
 
-function gridSize(count: number, columns: number): { width: number; height: number } {
+function gridSize(count: number, columns: number): Size {
   return {
-    width: columns * (NOTE_WIDTH + GAP) - GAP,
+    width: Math.min(columns, count) * (NOTE_WIDTH + GAP) - GAP,
     height: Math.ceil(count / columns) * (NOTE_HEIGHT + GAP) - GAP,
   };
 }

@@ -22,11 +22,13 @@ import {
   changeGroup,
   createGroup,
   deleteGroups,
+  dropIntoGroup,
   groupAt,
   groupByTag,
   groupFrames,
   groupName,
   hiddenIn,
+  notesOf,
   removeFromGroup,
   takenRects,
 } from "../board/groups";
@@ -77,6 +79,8 @@ export interface AppState {
   /** Ids of everything that is selected on the canvas. */
   selection: ReadonlySet<string>;
   editing: { id: string; field: EditField } | null;
+  /** The groups that moved last because they had no room for added notes. They should be in view. */
+  movedGroups: readonly string[];
   /** The canvas is usable only in "ready". */
   phase: { status: "loading" } | { status: "ready" } | Exclude<Loaded, { status: "ready" }>;
   settings: Settings;
@@ -103,6 +107,7 @@ export const initialState: AppState = {
   toast: null,
   selection: new Set(),
   editing: null,
+  movedGroups: [],
   phase: { status: "loading" },
   settings: { look: null, closeToTray: true, trayExplained: false },
   hasTray: false,
@@ -285,14 +290,20 @@ export function nudge(positions: ReadonlyMap<string, Point>): void {
  */
 export function drop(positions: ReadonlyMap<string, Point>): void {
   const joined: Group[] = [];
+  const before = get().board;
   const changed = commit({ action: "move" }, (board) => {
     let next = moveNotes(board, positions);
+    const dropped = new Map<string, string[]>();
     for (const [noteId, groupId] of findDropTargets(board, positions)) {
-      next = addToGroup(next, groupId, [noteId]);
+      dropped.set(groupId, [...(dropped.get(groupId) ?? []), noteId]);
+    }
+    for (const [groupId, noteIds] of dropped) {
+      next = dropIntoGroup(next, groupId, noteIds);
       joined.push(next.groups[groupId]!);
     }
     return next;
   });
+  followGroups(before, joined.map((group) => group.id));
   if (changed && joined.length > 0) {
     const names = [...new Set(joined.map(groupName))].join(", ");
     set({ toast: { text: `Added to ${names}`, canUndo: true } });
@@ -455,8 +466,19 @@ export function reveal(id: string): void {
 }
 
 export function addSelectionToGroup(groupId: string): void {
+  const before = get().board;
   const notes = selectedNoteIds(get());
   commit({ action: "add to group" }, (board) => addToGroup(board, groupId, notes));
+  followGroups(before, [groupId]);
+}
+
+/** Tells the canvas which of the groups had no room for added notes and moved. */
+function followGroups(before: Board, groupIds: string[]): void {
+  const { board } = get();
+  const movedGroups = groupIds.filter((id) =>
+    notesOf(before, id).some(({ id, x, y }) => board.notes[id]!.x !== x || board.notes[id]!.y !== y),
+  );
+  if (movedGroups.length > 0) set({ movedGroups });
 }
 
 export function removeSelectionFromGroup(): void {

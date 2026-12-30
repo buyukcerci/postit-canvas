@@ -7,11 +7,13 @@ import {
   COLLAPSED_SIZE,
   createGroup,
   deleteGroups,
+  dropIntoGroup,
   FRAME_HEADER,
   FRAME_PADDING,
   groupByTag,
   groupBox,
   groupFrames,
+  notesOf,
   removeFromGroup,
   takenRects,
 } from "./groups";
@@ -107,13 +109,6 @@ describe("notes added to a group cover nothing", () => {
     expect(overlaps(frames.get("g")!, frames.get("h")!)).toBe(false);
   });
 
-  test.each([false, true])("nothing when it is closed in on all sides (collapsed: %s)", (collapsed) => {
-    // Note c is on the right.
-    const closedIn = withLoose(grouped, [0, 224], [300, 224], [-300, 0], [0, -260], [300, -260]);
-    const board = changeGroup(closedIn, "g", { collapsed });
-    expectClear(board, addToGroup(board, "g", ["d"]), ["d"]);
-  });
-
   test("no note that is added too but stays where it lies in the frame", () => {
     // The middle of e is in the frame, and e reaches out below.
     const board = withLoose(grouped, [100, 90]);
@@ -126,6 +121,108 @@ describe("notes added to a group cover nothing", () => {
     const named = changeGroup(withLoose(grouped, [0, 224]), "g", { name: "x" });
     const board = putNote(named, { ...named.notes.d!, tags: ["x"] });
     expectClear(board, groupByTag(board, "x", "new").board, ["d"]);
+  });
+});
+
+describe("a group without room for added notes", () => {
+  /** Group g with notes a and b, and loose notes around it as close as possible, one of them c. */
+  const around: [number, number][] = [[0, 260], [300, 260], [-300, 0], [0, -260], [300, -260]];
+  const closedIn = [...around, [1500, 0], [1500, 300]].reduce(
+    (board, [x, y], index) => putNote(board, createNote(`loose${index}`, { x: x!, y: y! }, 1)),
+    grouped,
+  );
+  const [far, farther] = ["loose5", "loose6"];
+
+  /** Only notes of the group have moved, all by the same way, and nothing else is in its frame. */
+  function expectMoved(before: Board, after: Board, added: string[]) {
+    const way = { x: after.notes.a!.x - before.notes.a!.x, y: after.notes.a!.y - before.notes.a!.y };
+    expect(way).not.toEqual({ x: 0, y: 0 });
+    for (const note of Object.values(before.notes)) {
+      if (added.includes(note.id)) continue;
+      const { x, y } = note.groupId === "g" ? way : { x: 0, y: 0 };
+      expect(after.notes[note.id]).toEqual({ ...note, x: note.x + x, y: note.y + y });
+    }
+    expectAlone(after);
+    const rects = notesOf(after, "g").map(noteRect);
+    rects.forEach((rect, index) => {
+      expect(rects.slice(index + 1).some((other) => overlaps(rect, other))).toBe(false);
+    });
+    for (const id of added) expect(after.notes[id]!.groupId).toBe("g");
+    return way;
+  }
+
+  function expectAlone(board: Board) {
+    const frame = groupFrames(board).get("g")!;
+    const others = { ...board, notes: { ...board.notes } };
+    for (const { id } of notesOf(board, "g")) delete (others.notes as Record<string, unknown>)[id];
+    expect(takenRects(others).filter((rect) => overlaps(rect, frame))).toEqual([]);
+  }
+
+  test.each([false, true])("moves with them to the nearest free place (collapsed: %s)", (collapsed) => {
+    const board = changeGroup(closedIn, "g", { collapsed });
+    const next = addToGroup(board, "g", [far!, farther!]);
+    const way = expectMoved(board, next, [far!, farther!]);
+    expect(next.groups.g!.collapsed).toBe(collapsed);
+    // Up or down out of the loose notes, which reach from -260 to 460.
+    expect(way.x).toBe(0);
+    expect(Math.abs(way.y)).toBeLessThan(900);
+  });
+
+  test("moves when Group all adds to it", () => {
+    const named = changeGroup(closedIn, "g", { name: "x" });
+    const board = putNote(named, { ...named.notes[far!]!, tags: ["x"] });
+    expectMoved(board, groupByTag(board, "x", "new").board, [far!]);
+  });
+
+  test("moves when a note is dropped on it while it is collapsed, and once for several", () => {
+    const collapsed = changeGroup(closedIn, "g", { collapsed: true });
+    // Dropped on the card.
+    const board = [far!, farther!].reduce(
+      (next, id) => putNote(next, { ...next.notes[id]!, x: -40, y: -90 }),
+      collapsed,
+    );
+    const next = dropIntoGroup(board, "g", [far!, farther!]);
+    expectMoved(board, next, [far!, farther!]);
+    expect(next).toEqual(addToGroup(board, "g", [far!, farther!]));
+  });
+
+  test("stays when a note is dropped into its open frame, and so does the note", () => {
+    const board = putNote(closedIn, { ...closedIn.notes[far!]!, x: 180, y: 90 });
+    const next = dropIntoGroup(board, "g", [far!]);
+    const { groupId, ...place } = board.notes[far!]!;
+    expect(groupId).toBeNull();
+    expect(next.notes).toEqual({ ...board.notes, [far!]: { ...place, groupId: "g" } });
+  });
+
+  test("moves for a note that lies half in the frame when it is added in another way", () => {
+    const board = putNote(closedIn, { ...closedIn.notes[far!]!, x: 180, y: 90 });
+    expectMoved(board, addToGroup(board, "g", [far!]), [far!]);
+  });
+
+  test("stays when there is a hole in it, or room for each note on another side", () => {
+    // The group is an L of three notes, and c lies next to it.
+    const { loose1: _1, ...others } = closedIn.notes;
+    const below = [[-300, 260], [0, 520], [300, 520], [600, 260]].reduce(
+      (board, [x, y], index) => putNote(board, createNote(`below${index}`, { x: x!, y: y! }, 1)),
+      { ...closedIn, notes: others } as Board,
+    );
+    const hole = createGroup(below, "g", "Group", ["a", "b", "loose0"]);
+    const filled = addToGroup(hole, "g", [far!]);
+    expect(filled.notes.a).toBe(hole.notes.a);
+    expect(groupFrames(filled).get("g")!.width).toBe(groupFrames(hole).get("g")!.width);
+    expectAlone(filled);
+
+    const { loose0: _0, loose2: _2, ...notes } = closedIn.notes;
+    const two = { ...closedIn, notes };
+    const next = addToGroup(two, "g", [far!, farther!]);
+    expect(next.notes.a).toBe(two.notes.a);
+    expectAlone(next);
+  });
+
+  test("stays when something else reached into its frame before and there is room", () => {
+    const board = putNote(grouped, createNote("in", { x: 270, y: -150 }, 1));
+    const next = addToGroup(board, "g", ["d"]);
+    expect(next.notes).toEqual({ ...board.notes, d: { ...board.notes.d, groupId: "g", x: 0, y: 224 } });
   });
 });
 

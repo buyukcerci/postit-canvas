@@ -3,6 +3,7 @@ import { groupFrames } from "../board/groups";
 import {
   addImported,
   addNote,
+  addSelectionToGroup,
   connectNotes,
   deleteSelection,
   expireDeleted,
@@ -284,6 +285,54 @@ describe("an arrow that a collapsed group merges with another one is not selecte
     select([ac]);
     redo();
     expectOnly([ac], [cd]);
+  });
+});
+
+describe("a closed-in group", () => {
+  /** Note 0 is in the group, 1 to 8 lie around it and 9 is far away. */
+  function start(collapsed: boolean) {
+    const ids = Array.from({ length: 10 }, (_, index) => newNote(`Note ${index}`));
+    const cells = [4, 0, 1, 2, 3, 5, 6, 7, 8];
+    const places = cells.map((cell) => ({ x: (cell % 3) * 290, y: Math.floor(cell / 3) * 270 }));
+    drop(new Map([...places, { x: 3000, y: 0 }].map((place, index) => [ids[index]!, place])));
+    select([ids[0]!]);
+    groupSelection();
+    stopEditing();
+    const group = state().board.notes[ids[0]!]!.groupId!;
+    if (collapsed) toggleCollapsed(group);
+    return { inside: ids[0]!, far: ids[9]!, group, before: state().board, steps: state().past.length };
+  }
+
+  function expectOneStep({ inside, far, group, before, steps }: ReturnType<typeof start>) {
+    const { board, past, movedGroups } = state();
+    expect(board.notes[far]!.groupId).toBe(group);
+    expect(board.notes[inside]).not.toEqual(before.notes[inside]);
+    expect(movedGroups).toEqual([group]);
+    expect(past).toHaveLength(steps + 1);
+    undo();
+    expect(state().board).toBe(before);
+  }
+
+  test("moves and gets the note in one step, with Add to group", () => {
+    const all = start(false);
+    select([all.far]);
+    addSelectionToGroup(all.group);
+    expectOneStep(all);
+  });
+
+  test("and when the note is dropped on it while it is collapsed", () => {
+    const all = start(true);
+    const frame = groupFrames(all.before).get(all.group)!;
+    drop(new Map([[all.far, { x: frame.x, y: frame.y - 60 }]]));
+    expectOneStep(all);
+  });
+
+  test("stays when the note is dropped into its open frame", () => {
+    const { inside, far, group, before } = start(false);
+    drop(new Map([[far, { x: 310, y: 330 }]]));
+    expect(state().board.notes[far]).toMatchObject({ groupId: group, x: 310, y: 330 });
+    expect(state().board.notes[inside]).toBe(before.notes[inside]);
+    expect(state().movedGroups).toEqual([]);
   });
 });
 

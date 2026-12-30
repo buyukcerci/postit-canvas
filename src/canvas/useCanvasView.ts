@@ -48,6 +48,21 @@ export function useCanvasView() {
         };
         if (next.x !== x || next.y !== y) void flow.setViewport(next);
       },
+      /**
+       * Moves the canvas to something that is out of view now. When at least half of what
+       * could be seen of it at once is in view, the canvas stays.
+       */
+      follow(box: Rect): void {
+        const canvas = document.querySelector(".canvas")!.getBoundingClientRect();
+        const { x, y, zoom } = flow.getViewport();
+        const [left, top] = [x + box.x * zoom, y + box.y * zoom];
+        const [width, height] = [box.width * zoom, box.height * zoom];
+        const across = Math.min(left + width, canvas.width) - Math.max(left, 0);
+        const down = Math.min(top + height, canvas.height) - Math.max(top, 0);
+        const most = Math.min(width, canvas.width) * Math.min(height, canvas.height);
+        const seen = Math.max(across, 0) * Math.max(down, 0);
+        if (seen < most / 2) this.bringIntoView(box);
+      },
       /** Moves and zooms the canvas until the whole box fits. */
       showBox(box: Rect): void {
         const canvas = document.querySelector(".canvas")!.getBoundingClientRect();

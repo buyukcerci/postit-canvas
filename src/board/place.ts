@@ -9,7 +9,15 @@ import {
   padded,
   union,
 } from "./geometry";
-import { framed, groupFrames, takenRects } from "./groups";
+import {
+  findRoom,
+  framed,
+  groupFrames,
+  moveGroup,
+  shiftToRoom,
+  spaceAround,
+  takenRects,
+} from "./groups";
 import type { Board, Note, Point, Rect } from "./types";
 
 /** How many steps away from its place a layout may end up, before it is taken apart or put outside. */
@@ -27,6 +35,7 @@ interface Unit {
  * Adds notes to the board so that they cover nothing. They keep their layout to each
  * other and stay as close as possible to where they were; only when there is no room
  * for that, the notes of a group on the board and all others are placed separately.
+ * A group on the board that has no room for its notes moves with them.
  *
  * The notes have the ids of the groups that they will be in. `shifts` has the groups
  * of those that are on the board already.
@@ -161,37 +170,54 @@ function findShift(board: Board, units: Unit[], start: Point): Point | undefined
   });
 }
 
-/** Adds notes to a group on the board: together, or else one by one. */
+/** Adds notes to a group on the board: together, or else one by one, or else the group moves. */
 function join(board: Board, unit: Unit): Board {
   const shift = findShift(board, [unit], unit.shift!);
   if (shift) return withNotes(board, [unit], shift);
+  return joinOneByOne(board, unit) ?? joinAndMove(board, unit);
+}
+
+function joinOneByOne(board: Board, unit: Unit): Board | undefined {
+  const size = { width: NOTE_WIDTH, height: NOTE_HEIGHT };
   let next = board;
   for (const note of unit.notes) {
     const single = { notes: [note], shift: unit.shift };
-    next = withNotes(next, [single], findShift(next, [single], unit.shift!) ?? squeezeIn(next, single));
+    let shift = findShift(next, [single], unit.shift!);
+    if (!shift) {
+      const wanted = { x: note.x + unit.shift!.x, y: note.y + unit.shift!.y };
+      const place = findRoom(spaceAround(next, note.groupId!), size, wanted);
+      if (!place) return undefined;
+      shift = { x: place.x - note.x, y: place.y - note.y };
+    }
+    next = withNotes(next, [single], shift);
   }
   return next;
 }
 
-/**
- * The group is closed in, so its frame has to reach around something else.
- * The note itself still covers nothing.
- */
-function squeezeIn(board: Board, { notes, shift }: Unit): Point {
-  const note = notes[0]!;
-  const others = Object.values(board.notes);
-  const taken = takenRects({ ...board, notes: byId(others.filter((o) => o.groupId !== note.groupId)) });
-  const members = others.filter((other) => other.groupId === note.groupId).map(noteRect);
-  const wanted = { x: note.x + shift!.x, y: note.y + shift!.y };
-  const size = { width: NOTE_WIDTH, height: NOTE_HEIGHT };
-  const place = findFreeSpot(size, wanted, [...taken, ...members]);
-  return { x: place.x - note.x, y: place.y - note.y };
+/** The group is closed in, so it moves as a whole to where it has room for all of its notes. */
+function joinAndMove(board: Board, unit: Unit): Board {
+  const groupId = unit.notes[0]!.groupId!;
+  const { members, others } = spaceAround(board, groupId);
+  const rects = unit.notes.map(noteRect);
+  const shift =
+    nearestPlace(unit.shift!, RINGS, ({ x, y }) => {
+      const space = x === unit.shift!.x && y === unit.shift!.y ? 0 : GAP / 2;
+      return !rects.some((rect) => {
+        const at = padded({ ...rect, x: rect.x + x, y: rect.y + y }, space);
+        return members.some((member) => overlaps(member, at));
+      });
+    }) ?? shiftBeside(members.reduce(union), rects.reduce(union));
+  const joined = withNotes(board, [unit], shift);
+  return moveGroup(joined, groupId, shiftToRoom(groupFrames(joined).get(groupId)!, others));
 }
 
 /** The shortest way to a place beside everything that is on the board. */
 function shiftOutside(board: Board, units: Unit[]): Point {
-  const all = takenRects(board).reduce(union);
-  const box = units.map(boxOf).reduce(union);
+  return shiftBeside(takenRects(board).reduce(union), units.map(boxOf).reduce(union));
+}
+
+/** The shortest way for a box to a place beside another one. */
+function shiftBeside(all: Rect, box: Rect): Point {
   const ways = [
     { x: all.x + all.width + GAP - box.x, y: 0 },
     { x: all.x - GAP - box.width - box.x, y: 0 },

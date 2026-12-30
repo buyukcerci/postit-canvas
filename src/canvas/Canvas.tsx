@@ -12,9 +12,9 @@ import {
   type OnNodesChange,
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { nearestSide, noteRect } from "../board/geometry";
+import { nearestSide, noteRect, union } from "../board/geometry";
 import type { Board, Point, Side } from "../board/types";
-import { groupFrames, notesOf } from "../board/groups";
+import { groupBox, groupFrames, notesOf } from "../board/groups";
 import {
   addNote,
   connectNotes,
@@ -78,6 +78,7 @@ export function Canvas() {
   const board = useApp((state) => state.board);
   const selection = useApp((state) => state.selection);
   const editing = useApp((state) => state.editing);
+  const movedGroups = useApp((state) => state.movedGroups);
   const [dragged, setDragged] = useState(noDrag);
   const isDragging = useRef(false);
   const [buildNodes] = useState(createNodeBuilder);
@@ -115,6 +116,16 @@ export function Canvas() {
     const corner = note ?? frame;
     if (corner) view.bringIntoView(noteRect(corner));
   }, [editing, view]);
+
+  useEffect(() => {
+    const { board } = useApp.getState();
+    const frames = groupFrames(board);
+    const boxes = movedGroups.flatMap((id) => {
+      const group = board.groups[id];
+      return group ? [groupBox(group, frames.get(id)!)] : [];
+    });
+    if (boxes.length > 0) view.follow(boxes.reduce(union));
+  }, [movedGroups, view]);
 
   const onNodesChange: OnNodesChange<CanvasNode> = useCallback((changes) => {
     changeSelection(changes.getByType("select"));

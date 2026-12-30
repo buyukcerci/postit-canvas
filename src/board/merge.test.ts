@@ -26,18 +26,51 @@ function boardOf(places: Place[], arrows: [from: string, to: string][] = []): Bo
 const edit = (board: Board, id: string, change: Partial<Note>): Board =>
   putNote(board, { ...board.notes[id]!, ...change });
 
-/** The added notes lie on no other note and in no foreign group, and what was there is untouched. */
-function expectTidy(before: Board, { board, added }: Merge, frames = groupFrames(board)): void {
+/** Loose notes and the frames of groups. */
+function takenBy(board: Board) {
+  const loose = Object.values(board.notes).filter((note) => !note.groupId);
+  return new Map([...groupFrames(board), ...loose.map((note) => [note.id, noteRect(note)] as const)]);
+}
+
+/**
+ * The added notes lie on no other note and in no foreign group, and what was there is
+ * untouched. Only a group that takes in notes may move, as a whole and to free ground.
+ */
+function expectTidy(before: Board, { board, added }: Merge): void {
+  const frames = groupFrames(board);
+  const framesBefore = groupFrames(before);
   for (const id of added) {
     const note = board.notes[id]!;
     for (const other of Object.values(board.notes)) {
       if (other.id !== id) expect(overlaps(noteRect(note), noteRect(other)), `${id} on ${other.id}`).toBe(false);
     }
     for (const [group, frame] of frames) {
-      if (group !== note.groupId) expect(overlaps(noteRect(note), frame), `${id} in ${group}`).toBe(false);
+      // Two groups that reached into each other before may still do so.
+      const own = framesBefore.get(note.groupId ?? "");
+      const other = framesBefore.get(group);
+      if (group === note.groupId || (own && other && overlaps(own, other))) continue;
+      expect(overlaps(noteRect(note), frame), `${id} in ${group}`).toBe(false);
     }
   }
-  for (const note of Object.values(before.notes)) expect(board.notes[note.id]).toBe(note);
+  const ways = new Map<string, { x: number; y: number }>();
+  for (const note of Object.values(before.notes)) {
+    const after = board.notes[note.id]!;
+    const way = { x: after.x - note.x, y: after.y - note.y };
+    expect(after).toEqual({ ...note, x: after.x, y: after.y });
+    if (note.groupId && ways.has(note.groupId)) expect(way).toEqual(ways.get(note.groupId));
+    else if (note.groupId) ways.set(note.groupId, way);
+    else expect(way).toEqual({ x: 0, y: 0 });
+  }
+  for (const [group, way] of ways) {
+    const hasMoved = way.x !== 0 || way.y !== 0;
+    if (!added.some((id) => board.notes[id]!.groupId === group)) expect(hasMoved).toBe(false);
+    for (const [other, rect] of takenBy(board)) {
+      // What reached into the frame before may still do so when the group stays.
+      const isOld = !hasMoved && overlaps(framesBefore.get(group)!, takenBy(before).get(other) ?? rect);
+      const reaches = other !== group && overlaps(frames.get(group)!, rect);
+      if (reaches && !isOld) throw new Error(`${group} reaches around ${other}`);
+    }
+  }
   for (const arrow of Object.values(before.arrows)) expect(board.arrows[arrow.id]).toBe(arrow);
   const pairs = Object.values(board.arrows).map(({ from, to }) => [from, to].sort().join());
   expect(new Set(pairs).size).toBe(pairs.length);
@@ -161,15 +194,20 @@ describe("groups", () => {
     expect(merge.board.notes["a"]!.groupId).toBeNull();
   });
 
-  test("a group that is closed in still takes in its note, on free ground", () => {
+  test("a group that is closed in moves with its added notes to free ground", () => {
     const around: Place[] = [];
     for (let x = -3; x <= 3; x++) {
       for (let y = -3; y <= 3; y++) if (x || y) around.push([`${x},${y}`, x * 290, y * 270]);
     }
     const here = boardOf([["a", 0, 0, "g"], ...around]);
-    const merge = add(here, boardOf([["a", 0, 0, "g"], ["b", 290, 0, "g"]]));
+    const file = boardOf([["a", 0, 0, "g"], ["b", 290, 0, "g"], ["c", 290, 250, "g"]]);
+    const merge = add(here, file);
     expectTidy(here, merge);
-    expect(merge.board.notes["b"]!.groupId).toBe("g");
+    const { a, b, c } = merge.board.notes;
+    expect([a!.x, a!.y]).not.toEqual([0, 0]);
+    // All of them together, as in the file.
+    expect([b!.x - a!.x, b!.y - a!.y, c!.x - a!.x, c!.y - a!.y]).toEqual([290, 0, 290, 250]);
+    expect(add(merge.board, file).board).toBe(merge.board);
   });
 });
 
@@ -237,7 +275,9 @@ test("the rules hold for any two boards", () => {
       for (let n = 0; n < 14; n++) {
         if (random(3) === 0) continue;
         const group = [undefined, undefined, "g", "h"][random(4)];
-        places.push([`n${n}`, random(6) * 180, random(6) * 150, group]);
+        // Every other board is crowded, so that groups are closed in.
+        const step = seed % 2 ? [180, 150] : [264, 244];
+        places.push([`n${n}`, random(6) * step[0]!, random(6) * step[1]!, group]);
       }
       for (let n = 0; n < 8; n++) arrows.push([`n${random(14)}`, `n${random(14)}`]);
       let board = boardOf(places, arrows);
@@ -253,10 +293,7 @@ test("the rules hold for any two boards", () => {
     const here = make();
     const file = make();
     const merge = add(here, file);
-    // A group on the board that takes in notes while it is closed in on all sides has to
-    // reach around others. No note is put into the frame that it had before.
-    const grows = merge.added.some((id) => here.groups[merge.board.notes[id]!.groupId ?? ""]);
-    expectTidy(here, merge, grows ? groupFrames(here) : undefined);
+    expectTidy(here, merge);
     expect(merge.added.length + merge.present, `seed ${seed}`).toBe(Object.keys(file.notes).length);
     const again = add(merge.board, file);
     expect(again.board, `seed ${seed}`).toBe(merge.board);
