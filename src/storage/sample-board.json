@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "notes": [
     {
       "id": "note-1",
@@ -41,6 +41,55 @@
       },
       "deletedAt": 1798560000000,
       "arrows": [{ "id": "arrow-2", "from": "note-3", "to": "note-1", "directed": false, "fromSide": null, "toSide": null }]
+    }
+  ],
+  "photos": [
+    {
+      "id": "photo-1",
+      "x": 20.5,
+      "y": 150,
+      "width": 180,
+      "file": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1.jpg",
+      "pixelWidth": 4000,
+      "pixelHeight": 3000,
+      "title": "Çiçek",
+      "groupId": null,
+      "noteId": "note-1",
+      "createdAt": 1798550000000
+    },
+    {
+      "id": "photo-2",
+      "x": 700,
+      "y": -40,
+      "width": 240,
+      "file": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2.png",
+      "pixelWidth": 900,
+      "pixelHeight": 1600,
+      "title": "",
+      "groupId": "group-1",
+      "noteId": null,
+      "createdAt": 1798550000000
+    }
+  ],
+  "deletedPhotos": [
+    {
+      "photo": {
+        "id": "photo-3",
+        "x": 10,
+        "y": 20,
+        "width": 240,
+        "file": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1.jpg",
+        "pixelWidth": 4000,
+        "pixelHeight": 3000,
+        "title": "",
+        "groupId": null,
+        "noteId": "note-3",
+        "createdAt": 1798550000000
+      },
+      "deletedAt": 1798560000000,
+      "arrows": [{ "id": "arrow-3", "from": "photo-3", "to": "note-2", "directed": true, "fromSide": "bottom", "toSide": null }],
+      "place": { "x": 10, "y": 520 },
+      "withNote": true
     }
   ]
 }

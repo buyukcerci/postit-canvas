@@ -1,28 +1,40 @@
-import { dropExpired, restoreNote } from "./board";
+import { dropExpired, restoreItem } from "./board";
+import { cardsById, itemOf } from "./cards";
 import { groupFrames } from "./groups";
-import { placeNotes } from "./place";
-import type { Arrow, Board, DeletedNote, Note, Point } from "./types";
+import { placeItems } from "./place";
+import {
+  emptyBoard,
+  type Arrow,
+  type Board,
+  type DeletedNote,
+  type DeletedPhoto,
+  type Note,
+  type Photo,
+  type Point,
+} from "./types";
 
 export interface Merge {
   /** The same object as before when there was nothing to add. */
   board: Board;
-  /** The ids of the notes that are new on the canvas. */
+  /** The ids of the notes and photos that are new on the canvas. */
   added: string[];
-  /** How many notes of the file were on the canvas already. */
+  /** How many notes and photos of the file were on the canvas already. */
   present: number;
   arrows: number;
-  /** How many notes are new in "Recently deleted". */
+  /** How many notes and photos are new in "Recently deleted". */
   deleted: number;
+  deletedPhotos: number;
 }
 
 /**
  * Adds what is in `file` but not on the board, and changes nothing that is there. Only
- * a group that has no room for its added notes moves.
- * A note counts as there when its title, text and tags are the same, wherever it is.
+ * a group that has no room for what is added to it moves.
+ * A note counts as there when its title, text and tags are the same, wherever it is, and
+ * a photo when its picture and title are. A new note always brings the photos on it.
  */
 export function addBoard(board: Board, file: Board, newId: () => string, now: number): Merge {
   const imported = dropExpired(file, now);
-  const present = findPresent(board, imported);
+  const present = findPresent(board.notes, imported.notes, contentKey, (id) => board.deleted[id]?.note);
   const missing = Object.values(imported.notes).filter(({ id }) => !present.has(id));
 
   const used = usedIds(board);
@@ -33,48 +45,81 @@ export function addBoard(board: Board, file: Board, newId: () => string, now: nu
     return free;
   };
 
-  // Notes that come back from "Recently deleted" bring the arrows that they had here.
+  // What comes back from "Recently deleted" brings the arrows and photos that it had here.
   let next = board;
   const ids = new Map(present);
+  const newNotes = new Set<string>();
   for (const note of missing) {
     const entry = board.deleted[note.id];
     if (entry && contentKey(entry.note) === contentKey(note)) {
-      next = restoreNote(next, note.id);
+      next = restoreItem(next, note.id);
       ids.set(note.id, note.id);
     } else {
+      newNotes.add(note.id);
       ids.set(note.id, freeId(note.id));
     }
   }
 
+  const isOnNewNote = (photo: Photo) => photo.noteId !== null && newNotes.has(photo.noteId);
+  const photos = Object.values(imported.photos);
+  const presentPhotos = findPresent(
+    next.photos,
+    Object.fromEntries(photos.filter((photo) => !isOnNewNote(photo)).map((photo) => [photo.id, photo])),
+    photoKey,
+    (id) => next.deletedPhotos[id]?.photo,
+  );
+  const missingPhotos = photos.filter(({ id }) => !presentPhotos.has(id));
+  for (const [id, here] of presentPhotos) ids.set(id, here);
+  for (const photo of missingPhotos) {
+    const entry = next.deletedPhotos[photo.id];
+    const isBack = entry && !isOnNewNote(photo) && photoKey(entry.photo) === photoKey(photo);
+    if (isBack) next = restoreItem(next, photo.id);
+    ids.set(photo.id, isBack ? photo.id : freeId(photo.id));
+  }
+
   const groupIds = new Map<string, string>();
   const groups = { ...next.groups };
-  for (const id of new Set(missing.map((note) => note.groupId))) {
+  for (const id of new Set([...missing, ...missingPhotos].map((item) => item.groupId))) {
     if (!id) continue;
     const group = groups[id] ?? { ...imported.groups[id]!, id: freeId(id) };
     groupIds.set(id, group.id);
-    // The added notes have to be seen.
+    // What is added has to be seen.
     groups[group.id] = { ...group, collapsed: false };
   }
 
-  const arrivals = missing.map((note) => ({
-    ...note,
-    id: ids.get(note.id)!,
-    groupId: note.groupId && groupIds.get(note.groupId)!,
+  const renamed = <T extends Note | Photo>(item: T): T => ({
+    ...item,
+    id: ids.get(item.id)!,
+    groupId: item.groupId && groupIds.get(item.groupId)!,
+  });
+  const newPhotos = missingPhotos.map((photo) => ({
+    ...renamed(photo),
+    noteId: photo.noteId && ids.get(photo.noteId)!,
   }));
-  const added = arrivals.map((note) => note.id);
-  if (arrivals.length > 0) {
-    const others = { ...next.notes };
-    for (const id of added) delete others[id];
-    const placed = placeNotes(
-      { ...next, notes: others, groups },
-      arrivals,
+  const arrivals = {
+    ...emptyBoard,
+    notes: byId(missing.map(renamed)),
+    photos: byId(newPhotos),
+  };
+  const added = [...Object.keys(arrivals.notes), ...Object.keys(arrivals.photos)];
+  if (added.length > 0) {
+    const others = without(next, added);
+    // The photos on a note that is here already need no place: they stick to it.
+    const onPresent = newPhotos.filter(({ noteId }) => noteId && !arrivals.notes[noteId]);
+    // A note that is back has the photos that it had here on it as well.
+    const onArrivals = Object.values(others.photos).filter(({ noteId }) => noteId && arrivals.notes[noteId]);
+    const placed = placeItems(
+      { ...others, groups, photos: { ...others.photos, ...byId(onPresent) } },
+      { ...arrivals, photos: { ...arrivals.photos, ...byId(onArrivals) } },
       groupShifts(board, imported, ids, groupIds),
     );
     // In the order of the file: of several equal notes, the next import of the file then
     // finds the same one for each, and with it the arrows that are there already.
-    const inOrder = added.map((id) => [id, placed.notes[id]!]);
-    const present = Object.keys(others).map((id) => [id, placed.notes[id]!]);
-    next = { ...placed, notes: Object.fromEntries([...present, ...inOrder]) };
+    next = {
+      ...placed,
+      notes: inOrder(placed.notes, others.notes, arrivals.notes),
+      photos: inOrder(placed.photos, others.photos, arrivals.photos),
+    };
   }
 
   const arrows = missingArrows(next, imported, ids, freeId);
@@ -83,17 +128,41 @@ export function addBoard(board: Board, file: Board, newId: () => string, now: nu
   }
 
   const deleted = missingDeleted(next, imported, ids, freeId);
-  if (deleted.length > 0) {
-    const entries = deleted.map((entry) => [entry.note.id, entry]);
-    next = { ...next, deleted: { ...next.deleted, ...Object.fromEntries(entries) } };
+  if (deleted.notes.length + deleted.photos.length > 0) {
+    const entries = deleted.notes.map((entry) => [entry.note.id, entry]);
+    const photoEntries = deleted.photos.map((entry) => [entry.photo.id, entry]);
+    next = {
+      ...next,
+      deleted: { ...next.deleted, ...Object.fromEntries(entries) },
+      deletedPhotos: { ...next.deletedPhotos, ...Object.fromEntries(photoEntries) },
+    };
   }
   return {
     board: next,
     added,
-    present: present.size,
+    present: present.size + presentPhotos.size,
     arrows: arrows.length,
-    deleted: deleted.length,
+    deleted: deleted.notes.length,
+    deletedPhotos: deleted.photos.length,
   };
+}
+
+function without(board: Board, ids: string[]): Board {
+  const notes = { ...board.notes };
+  const photos = { ...board.photos };
+  for (const id of ids) {
+    delete notes[id];
+    delete photos[id];
+  }
+  return { ...board, notes, photos };
+}
+
+/** What was there before, and then what has come. */
+function inOrder<T>(
+  all: Readonly<Record<string, T>>,
+  ...parts: Readonly<Record<string, T>>[]
+): Record<string, T> {
+  return Object.fromEntries(parts.flatMap(Object.keys).map((id) => [id, all[id]!]));
 }
 
 /** Equal for two notes that say the same. The order of the tags does not matter. */
@@ -101,44 +170,57 @@ function contentKey({ title, body, tags }: Note): string {
   return JSON.stringify([title, body, [...tags].sort()]);
 }
 
+/** Equal for two photos with the same picture and title. */
+function photoKey({ file, title }: Photo): string {
+  return JSON.stringify([file, title]);
+}
+
 /**
- * Which note on the board each note of the file is. A note stands for one of the file
- * only, so that two equal notes in the file are two here as well. The id counts first;
- * a second version from an earlier import has another id, but the same content.
+ * Which note on the board each note of the file is, and the same for photos. One on the
+ * board stands for one of the file only, so that two equal ones in the file are two here as
+ * well. The id counts first; a second version from an earlier import has another id, but
+ * the same content.
  */
-function findPresent(board: Board, file: Board): Map<string, string> {
+function findPresent<T extends { id: string }>(
+  here: Readonly<Record<string, T>>,
+  file: Readonly<Record<string, T>>,
+  keyOf: (item: T) => string,
+  deletedHere: (id: string) => T | undefined,
+): Map<string, string> {
   const present = new Map<string, string>();
   const byContent = new Map<string, string[]>();
-  for (const note of Object.values(board.notes)) {
-    const key = contentKey(note);
-    const twin = file.notes[note.id];
-    if (twin && contentKey(twin) === key) {
-      present.set(note.id, note.id);
+  for (const item of Object.values(here)) {
+    const key = keyOf(item);
+    const twin = file[item.id];
+    if (twin && keyOf(twin) === key) {
+      present.set(item.id, item.id);
       continue;
     }
     const equal = byContent.get(key);
-    if (equal) equal.push(note.id);
-    else byContent.set(key, [note.id]);
+    if (equal) equal.push(item.id);
+    else byContent.set(key, [item.id]);
   }
-  for (const note of Object.values(file.notes)) {
-    if (present.has(note.id)) continue;
-    const key = contentKey(note);
-    const entry = board.deleted[note.id];
+  for (const item of Object.values(file)) {
+    if (present.has(item.id)) continue;
+    const key = keyOf(item);
+    const deleted = deletedHere(item.id);
     // This one comes back from "Recently deleted".
-    if (entry && contentKey(entry.note) === key) continue;
+    if (deleted && keyOf(deleted) === key) continue;
     const equal = byContent.get(key)?.shift();
-    if (equal) present.set(note.id, equal);
+    if (equal) present.set(item.id, equal);
   }
   return present;
 }
 
 function usedIds(board: Board): Set<string> {
-  const deleted = Object.values(board.deleted);
+  const deleted = [...Object.values(board.deleted), ...Object.values(board.deletedPhotos)];
   return new Set([
     ...Object.keys(board.notes),
+    ...Object.keys(board.photos),
     ...Object.keys(board.groups),
     ...Object.keys(board.arrows),
     ...Object.keys(board.deleted),
+    ...Object.keys(board.deletedPhotos),
     ...deleted.flatMap((entry) => entry.arrows.map((arrow) => arrow.id)),
   ]);
 }
@@ -156,13 +238,13 @@ function groupShifts(
   for (const [id, hereId] of groupIds) {
     const frame = frames.get(hereId);
     if (!frame) continue;
-    const members = Object.values(file.notes).filter((note) => note.groupId === id);
+    const members = [...cardsById(file).values()].filter((card) => card.groupId === id);
     let from: Point = fileFrames.get(id)!;
     let to: Point = frame;
     for (const member of members) {
-      const here = board.notes[member.id] ?? board.notes[ids.get(member.id)!];
+      const here = itemOf(board, member.id) ?? itemOf(board, ids.get(member.id)!);
       if (here?.groupId !== hereId) continue;
-      from = member;
+      from = itemOf(file, member.id)!;
       to = here;
       break;
     }
@@ -173,7 +255,7 @@ function groupShifts(
 
 const pairOf = (a: string, b: string) => JSON.stringify([a, b].sort());
 
-/** The arrows of the file between notes that are not connected here. */
+/** The arrows of the file between notes and photos that are not connected here. */
 function missingArrows(
   board: Board,
   file: Board,
@@ -189,17 +271,19 @@ function missingArrows(
   });
 }
 
-/** The notes that are deleted in the file and unknown here. */
+/** The notes and photos that are deleted in the file and unknown here. */
 function missingDeleted(
   board: Board,
   file: Board,
   ids: ReadonlyMap<string, string>,
   freeId: (id: string) => string,
-): DeletedNote[] {
-  const unknown = Object.values(file.deleted).filter(
-    ({ note }) => !board.notes[note.id] && !board.deleted[note.id],
-  );
-  const deletedIds = new Map(unknown.map(({ note }) => [note.id, freeId(note.id)]));
+): { notes: DeletedNote[]; photos: DeletedPhoto[] } {
+  const isUnknown = (id: string) =>
+    !itemOf(board, id) && !board.deleted[id] && !board.deletedPhotos[id];
+  const notes = Object.values(file.deleted).filter(({ note }) => isUnknown(note.id));
+  const photos = Object.values(file.deletedPhotos).filter(({ photo }) => isUnknown(photo.id));
+  const unknown = [...notes.map(({ note }) => note), ...photos.map(({ photo }) => photo)];
+  const deletedIds = new Map(unknown.map(({ id }) => [id, freeId(id)]));
   const idOf = (id: string) => deletedIds.get(id) ?? ids.get(id) ?? id;
   // An arrow between two deleted notes is in both entries and stays one arrow.
   const arrowIds = new Map<string, string>();
@@ -207,16 +291,25 @@ function missingDeleted(
     if (!arrowIds.has(id)) arrowIds.set(id, freeId(id));
     return arrowIds.get(id)!;
   };
-  return unknown.map(({ note, deletedAt, arrows }) => ({
-    note: { ...note, id: idOf(note.id) },
-    deletedAt,
-    arrows: arrows.map((arrow) => ({
+  const renamed = (arrows: Arrow[]) =>
+    arrows.map((arrow) => ({
       ...arrow,
       id: arrowIdOf(arrow.id),
       from: idOf(arrow.from),
       to: idOf(arrow.to),
+    }));
+  return {
+    notes: notes.map((entry) => ({
+      ...entry,
+      note: { ...entry.note, id: idOf(entry.note.id) },
+      arrows: renamed(entry.arrows),
     })),
-  }));
+    photos: photos.map((entry) => {
+      const { id, noteId } = entry.photo;
+      const photo = { ...entry.photo, id: idOf(id), noteId: noteId && idOf(noteId) };
+      return { ...entry, photo, arrows: renamed(entry.arrows) };
+    }),
+  };
 }
 
 function byId<T extends { id: string }>(items: T[]): Record<string, T> {

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { visibleBox } from "../board/groups";
 import { useCanvasView } from "../canvas/useCanvasView";
-import { countNotes, useApp } from "../state/store";
+import { countItems, countPhotos, useApp } from "../state/store";
 import { cancelImport, importNotes } from "../storage/transfer";
 import { closeSettings } from "./SettingsDialog";
 
@@ -26,10 +26,12 @@ export function ImportQuestion() {
   const bringIn = async (how: "add" | "replace") => {
     const ids = await importNotes(how);
     const { board } = useApp.getState();
-    const box = visibleBox(board, (ids ?? []).map((id) => board.notes[id]!));
+    const box = visibleBox(board, ids ?? []);
     if (box) view.showBox(box);
   };
 
+  const count = (items: object) => Object.keys(items).length;
+  const lost = Object.values(file?.board.photos ?? {}).filter((photo) => file!.missing.includes(photo.file));
   return (
     <dialog ref={dialog} aria-label="Import notes" onClose={cancelImport}>
       {file && (
@@ -37,12 +39,18 @@ export function ImportQuestion() {
           <h2>Import these notes?</h2>
           <p>
             <strong className="file-name">{file.name}</strong> has{" "}
-            {countNotes(Object.keys(file.board.notes).length)}
+            {countItems(count(file.board.notes), count(file.board.photos), " and ")}
             {file.savedAt !== null && <>, saved on {new Date(file.savedAt).toLocaleString()}</>}.
           </p>
+          {lost.length > 0 && (
+            <p>
+              The picture files of {countPhotos(lost.length)} are not there. You will see empty
+              frames in their places.
+            </p>
+          )}
           <p>
             <strong>Add</strong> keeps everything on the canvas and brings in what is missing. Notes
-            that are the same already are skipped.
+            and photos that are the same already are skipped.
           </p>
           <p>
             <strong>Replace</strong> puts them in the place of everything that you have now, also in
@@ -53,8 +61,7 @@ export function ImportQuestion() {
           </p>
           {problem && (
             <p role="alert">
-              <strong>Nothing was imported, because no copy could be kept.</strong>{" "}
-              <span className="detail">{problem}</span>
+              <strong>{problem.text}</strong> <span className="detail">{problem.detail}</span>
             </p>
           )}
           <div className="answers">

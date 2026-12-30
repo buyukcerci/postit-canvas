@@ -5,16 +5,16 @@ import {
   deleteArrows,
   DAYS_IN_RECENTLY_DELETED,
   daysLeft,
-  deleteNotes,
+  deleteItems,
   dropExpired,
   editNote,
   moveEnds,
-  moveNotes,
   putNote,
-  restoreNote,
+  restoreItem,
   reverseArrow,
   setDirected,
 } from "./board";
+import { moveItems } from "./cards";
 import { facingSide, findFreeSpot, nearestSide, NOTE_HEIGHT, NOTE_WIDTH, noteRect, overlaps } from "./geometry";
 import { addTags, searchKey, tagKey } from "./text";
 import { emptyBoard } from "./types";
@@ -28,8 +28,8 @@ describe("notes", () => {
   test("an operation that changes nothing returns the same board", () => {
     expect(editNote(board, "a", { title: "" }, 2)).toBe(board);
     expect(editNote(board, "missing", { title: "x" }, 2)).toBe(board);
-    expect(moveNotes(board, new Map([["a", { x: 0, y: 0 }]]))).toBe(board);
-    expect(deleteNotes(board, ["missing"], 2)).toBe(board);
+    expect(moveItems(board, new Map([["a", { x: 0, y: 0 }]]))).toBe(board);
+    expect(deleteItems(board, ["missing"], 2)).toBe(board);
   });
 
   test("an operation leaves the old board and the other notes alone", () => {
@@ -84,8 +84,8 @@ describe("arrows", () => {
   });
 
   test("keep their dots when a note is moved, or deleted and restored", () => {
-    expect(moveNotes(attached, new Map([["a", { x: 900, y: 0 }]])).arrows).toBe(attached.arrows);
-    expect(restoreNote(deleteNotes(attached, ["b"], 1), "b").arrows).toEqual(attached.arrows);
+    expect(moveItems(attached, new Map([["a", { x: 900, y: 0 }]])).arrows).toBe(attached.arrows);
+    expect(restoreItem(deleteItems(attached, ["b"], 1), "b").arrows).toEqual(attached.arrows);
   });
 
   test("move to other dots, whichever note is named first", () => {
@@ -97,11 +97,11 @@ describe("arrows", () => {
   test("leave with a deleted note and come back with it, in any order", () => {
     for (const deletions of [[["a"], ["b"]], [["b"], ["a"]], [["a", "b"]]]) {
       for (const restores of [["a", "b"], ["b", "a"]]) {
-        let next = deletions.reduce((result, ids) => deleteNotes(result, ids, 1), connected);
+        let next = deletions.reduce((result, ids) => deleteItems(result, ids, 1), connected);
         expect(next.arrows).toEqual({});
-        next = restoreNote(next, restores[0]!);
+        next = restoreItem(next, restores[0]!);
         expect(next.arrows).toEqual({});
-        next = restoreNote(next, restores[1]!);
+        next = restoreItem(next, restores[1]!);
         expect(next).toMatchObject({ arrows: connected.arrows, deleted: {} });
       }
     }
@@ -118,12 +118,12 @@ describe("arrows", () => {
 
 describe("recently deleted", () => {
   const DAY = 24 * 60 * 60 * 1000;
-  const deleted = deleteNotes(board, ["a"], DAY);
+  const deleted = deleteItems(board, ["a"], DAY);
 
   test("a deleted note moves to the list and comes back as it was", () => {
     expect(Object.keys(deleted.notes)).toEqual(["b"]);
     expect(deleted.deleted.a).toEqual({ note: board.notes.a, deletedAt: DAY, arrows: [] });
-    const restored = restoreNote(deleted, "a");
+    const restored = restoreItem(deleted, "a");
     expect(restored.notes.a).toBe(board.notes.a);
     expect(restored.deleted).toEqual({});
   });

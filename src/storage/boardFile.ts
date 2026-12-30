@@ -1,22 +1,27 @@
 import { withoutEmptyGroups } from "../board/groups";
-import type { Arrow, Board, DeletedNote, Group, Note } from "../board/types";
+import { photoWidth } from "../board/photos";
+import type { Arrow, Board, DeletedNote, DeletedPhoto, Group, Note, Photo } from "../board/types";
 
 /** The content of the notes file. The Rust side (src-tauri/src/board.rs) checks every field. */
 export interface BoardFile {
-  version: 2;
+  version: 3;
   notes: Note[];
   groups: Group[];
   arrows: Arrow[];
   deleted: DeletedNote[];
+  photos: Photo[];
+  deletedPhotos: DeletedPhoto[];
 }
 
 export function toFile(board: Board): BoardFile {
   return {
-    version: 2,
+    version: 3,
     notes: Object.values(board.notes),
     groups: Object.values(board.groups),
     arrows: Object.values(board.arrows),
     deleted: Object.values(board.deleted),
+    photos: Object.values(board.photos),
+    deletedPhotos: Object.values(board.deletedPhotos),
   };
 }
 
@@ -28,17 +33,27 @@ export function fromFile(file: BoardFile): Board {
       note.groupId && !groups[note.groupId] ? { ...note, groupId: null } : note,
     ),
   );
+  const photos = byId(
+    file.photos.map((photo) => {
+      const noteId = photo.noteId && notes[photo.noteId] ? photo.noteId : null;
+      const groupId = !noteId && photo.groupId && groups[photo.groupId] ? photo.groupId : null;
+      return { ...photo, noteId, groupId, width: photoWidth(photo, photo.width) };
+    }),
+  );
+  const isHere = (id: string) => notes[id] ?? photos[id];
   return withoutEmptyGroups({
     notes,
     groups,
-    arrows: byId(file.arrows.filter(({ from, to }) => notes[from] && notes[to])),
+    arrows: byId(file.arrows.filter(({ from, to }) => isHere(from) && isHere(to))),
     deleted: Object.fromEntries(file.deleted.map((entry) => [entry.note.id, entry])),
+    photos,
+    deletedPhotos: Object.fromEntries(file.deletedPhotos.map((entry) => [entry.photo.id, entry])),
   });
 }
 
 /**
  * The board in a file that somebody may have changed by hand. The app draws and
- * removes at most one arrow between two notes, so there must not be a second one.
+ * removes at most one arrow between two ends, so there must not be a second one.
  */
 export function fromImport(file: BoardFile): Board {
   const board = fromFile(file);

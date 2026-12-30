@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { createNote, deleteNotes, putNote } from "./board";
+import { createNote, deleteItems, putNote } from "./board";
 import { contains, centerOf, NOTE_HEIGHT, NOTE_WIDTH, noteRect, overlaps } from "./geometry";
 import {
   addToGroup,
@@ -54,8 +54,8 @@ test("deleting a group keeps its notes where they are", () => {
 });
 
 test("deleting all notes of a group ends the group", () => {
-  expect(deleteNotes(grouped, ["a"], 1).groups).toBe(grouped.groups);
-  expect(deleteNotes(grouped, ["a", "b"], 1).groups).toEqual({});
+  expect(deleteItems(grouped, ["a"], 1).groups).toBe(grouped.groups);
+  expect(deleteItems(grouped, ["a", "b"], 1).groups).toEqual({});
 });
 
 test("a note added from elsewhere moves next to the others", () => {

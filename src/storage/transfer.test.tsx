@@ -17,6 +17,7 @@ async function start(loaded: BoardFile | null = board) {
   const recent = loaded && {
     ...loaded,
     deleted: loaded.deleted.map((entry) => ({ ...entry, deletedAt: now })),
+    deletedPhotos: loaded.deletedPhotos.map((entry) => ({ ...entry, deletedAt: now })),
   };
   const user = userEvent.setup();
   const backend = fakeBackend({ status: "ready", board: recent, notice: null });
@@ -67,7 +68,7 @@ test("an export that fails says why, and a cancelled one says nothing", async ()
 
 test("only one file window can be open at a time", async () => {
   const { user, backend, openSettings } = await start();
-  let choose = (_path: string | null) => {};
+  let choose = (_exported: null) => {};
   backend.exportBoard = () => new Promise((done) => (choose = done));
   await openSettings();
   const button = screen.getByRole<HTMLButtonElement>("button", { name: "Export" });
@@ -79,7 +80,7 @@ test("only one file window can be open at a time", async () => {
 
 const SAVED_AT = Date.UTC(2026, 11, 1, 8, 15);
 const other: BoardFile = {
-  version: 2,
+  version: 3,
   notes: ["x", "y"].map((id, index) => ({
     ...{ id, x: 5000 + index * 300, y: 2000, title: `Imported ${id}`, body: "", tags: ["new"] },
     ...{ groupId: "plans", createdAt: 1, updatedAt: 1 },
@@ -89,9 +90,11 @@ const other: BoardFile = {
     { id: "xy", from: "x", to: "y", directed: true, fromSide: "top", toSide: "left" },
   ],
   deleted: [],
+  photos: [],
+  deletedPhotos: [],
 };
 const ready = (file: BoardFile): ChosenImport => ({
-  ...{ name: "notes.zip", status: "ready", board: file, savedAt: SAVED_AT },
+  ...{ name: "notes.zip", status: "ready", board: file, savedAt: SAVED_AT, missing: [] },
 });
 const question = () => screen.queryByRole("dialog", { name: "Import notes" });
 
@@ -248,14 +251,14 @@ test("Add keeps the canvas, selects what is new and says how much that is", asyn
   expect(selection.size).toBe(3);
   expect(Object.values(board.notes).filter((note) => note.body === "older text")).toHaveLength(1);
   const toast = () => screen.getByRole("status", { name: "Last action" }).textContent;
-  expect(toast()).toContain("3 notes added, 1 already there.");
+  expect(toast()).toContain("3 notes added, 3 already there.");
   await vi.waitFor(() => expect(screen.getByRole("heading", { name: "Imported x" })).toBeTruthy());
 
   // The same file again adds nothing, so there is no step to undo.
   await app.user.click(screen.getByRole("button", { name: "Settings" }));
   await app.user.click(screen.getByRole("button", { name: "Import" }));
   await app.user.click(screen.getByRole("button", { name: "Add" }));
-  expect(toast()).toBe("0 notes added, 4 already there.");
+  expect(toast()).toBe("0 notes added, 6 already there.");
   expect(useApp.getState()).toMatchObject({ board, past });
 
   act(undo);

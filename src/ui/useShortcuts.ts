@@ -12,7 +12,7 @@ import {
   selectAll,
   selectedArrowIds,
   selectedGroupIds,
-  selectedNoteIds,
+  selectedItemIds,
   startEditing,
   toggleCollapsed,
   toggleDirected,
@@ -118,7 +118,7 @@ export function useShortcuts(): void {
       if (key === "Delete" || key === "Backspace") return deleteSelection;
       if (key === "Escape") return () => select([]);
 
-      const notes = selectedNoteIds(useApp.getState());
+      const notes = selectedItemIds(useApp.getState());
       const groups = selectedGroupIds(useApp.getState());
       const [first, second] = notes;
       const only = notes.length + groups.length === 1 ? (first ?? groups[0]) : undefined;

@@ -1,7 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Look } from "../look";
+import type { Picture } from "../board/photos";
 import type { BoardFile } from "./boardFile";
+import { keepPicture, makePreview, pictureUrl, type PreviewSize } from "./pictures";
 
 export type Notice =
   | { kind: "restored"; copyFrom: number; damagedFile: string | null }
@@ -18,10 +20,27 @@ export interface Saved {
 
 /** A file that the user has chosen for an import, with what is in it. */
 export type ChosenImport = { name: string } & (
-  | { status: "ready"; board: BoardFile; savedAt: number | null }
+  | {
+      status: "ready";
+      board: BoardFile;
+      savedAt: number | null;
+      /** The names of the photos that are neither in the file nor here. */
+      missing: string[];
+    }
   | { status: "newer" | "damaged" | "foreign" | "tooLarge" }
   | { status: "unreadable"; message: string }
 );
+
+/** A picture that is kept from now on, or why it is not. */
+export type AddedPhoto =
+  | ({ status: "ready" } & Picture)
+  | { status: "foreign" | "damaged" | "tooLarge" };
+
+export interface Exported {
+  path: string;
+  /** The names of the photos that are not in it, because their files are missing or damaged. */
+  missing: string[];
+}
 
 export interface Settings {
   /** Without a choice the app follows the system. */
@@ -48,16 +67,30 @@ export interface Backend {
   /** Brings the window back. After a request to quit it also says that the user decides now. */
   show(): Promise<void>;
   endApp(): Promise<void>;
+  /** Keeps a picture file as it is. Rejects with a message when it could not be written. */
+  addPhoto(file: Blob): Promise<AddedPhoto>;
+  /** The address of a photo for an image in the page. */
+  photoUrl(file: string, size: PreviewSize | "full"): string;
   /**
-   * Asks for a place and writes the board there, in a zip file. Gives the path, or null
+   * Makes a small version that is not there yet and gives its address, or null when the
+   * photo is missing or damaged, or when nobody wants it any more.
+   */
+  makePreview(file: string, size: PreviewSize, isWanted: () => boolean): Promise<string | null>;
+  /**
+   * Asks for a place and writes the board with its photos there, in a zip file. Gives null
    * when the user has cancelled. Rejects with a message when it could not be written.
    */
-  exportBoard(board: BoardFile): Promise<string | null>;
+  exportBoard(board: BoardFile): Promise<Exported | null>;
   /**
    * Asks for a file and reads it, or gives null when the user has cancelled. With `olderCopy`
    * the user starts at the copies that the app has made. Rejects when there are none.
    */
   chooseImport(olderCopy: boolean): Promise<ChosenImport | null>;
+  /**
+   * Brings the photos of the chosen file here. Gives the names of those that are neither
+   * there nor here. Rejects with a message when they could not be written.
+   */
+  bringPhotos(): Promise<string[]>;
   /** Keeps a copy of the board next to the older ones. Rejects with a message when that fails. */
   keepCopy(board: BoardFile): Promise<void>;
 }
@@ -77,8 +110,12 @@ export const tauriBackend: Backend = {
   show: () => invoke("show_page"),
   // The app ends with its only window.
   endApp: () => getCurrentWindow().destroy(),
+  addPhoto: keepPicture,
+  photoUrl: pictureUrl,
+  makePreview,
   exportBoard: (board) =>
     invoke("export_board", { board, utcOffsetMinutes: -new Date().getTimezoneOffset() }),
   chooseImport: (olderCopy) => invoke("choose_import", { olderCopy }),
+  bringPhotos: () => invoke("bring_photos"),
   keepCopy: (board) => invoke("keep_copy", { board }),
 };

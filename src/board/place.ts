@@ -1,15 +1,5 @@
-import {
-  Boxes,
-  findFreeSpot,
-  GAP,
-  nearestPlace,
-  NOTE_HEIGHT,
-  NOTE_WIDTH,
-  noteRect,
-  overlaps,
-  padded,
-  union,
-} from "./geometry";
+import { cardsById, cardsOf, shiftCards, type Card } from "./cards";
+import { Boxes, findFreeSpot, GAP, nearestPlace, NOTE_WIDTH, overlaps, padded, union } from "./geometry";
 import {
   addMember,
   findRoom,
@@ -21,81 +11,81 @@ import {
   spaceAround,
   takenRects,
 } from "./groups";
-import type { Board, Note, Point, Rect } from "./types";
+import type { Board, Point, Rect } from "./types";
 
 /** How many steps away from its place a layout may end up, before it is taken apart or put outside. */
 const RINGS = 12;
 const REACH = (RINGS * (NOTE_WIDTH + GAP)) / 2;
 
-/** Notes that keep their places to each other: those of one group, or a single note. */
+/** Cards that keep their places to each other: those of one group, or a single one. */
 interface Unit {
-  notes: Note[];
-  /** For notes of a group that is on the board: how far the group has moved since. */
+  cards: Card[];
+  /** For cards of a group that is on the board: how far the group has moved since. */
   shift: Point | null;
 }
 
 /**
- * Adds notes to the board so that they cover nothing. They keep their layout to each
- * other and stay as close as possible to where they were; only when there is no room
- * for that, the notes of a group on the board and all others are placed separately.
- * A group on the board that has no room for its notes moves with them.
+ * Adds the notes and photos of another board to this one so that they cover nothing. They
+ * keep their layout to each other and stay as close as possible to where they were; only
+ * when there is no room for that, those of a group on this board and all others are placed
+ * separately. A group on this board that has no room for what joins it moves with it.
  *
- * The notes have the ids of the groups that they will be in. `shifts` has the groups
- * of those that are on the board already.
+ * They have the ids of the groups that they will be in. `shifts` has the groups
+ * of those that are on this board already.
  */
-export function placeNotes(
+export function placeItems(
   board: Board,
-  arrivals: Note[],
+  arrivals: Board,
   shifts: ReadonlyMap<string, Point>,
 ): Board {
-  const units = untangled(toUnits(arrivals, shifts));
+  const units = untangled(toUnits(cardsOf(arrivals), shifts));
   const joining = units.filter((unit) => unit.shift);
   const free = units.filter((unit) => !unit.shift);
 
   const shared = findShift(board, units, joining[0]?.shift ?? { x: 0, y: 0 });
-  if (shared) return withNotes(board, units, shared);
+  if (shared) return withUnits(board, arrivals, units, shared);
 
   let next = board;
-  for (const unit of joining) next = join(next, unit);
+  for (const unit of joining) next = join(next, arrivals, unit);
   if (free.length === 0) return next;
   const alone = joining.length > 0 ? findShift(next, free, { x: 0, y: 0 }) : undefined;
-  return withNotes(next, free, alone ?? shiftOutside(next, free));
+  return withUnits(next, arrivals, free, alone ?? shiftOutside(next, free));
 }
 
-function toUnits(notes: Note[], shifts: ReadonlyMap<string, Point>): Unit[] {
+function toUnits(cards: Card[], shifts: ReadonlyMap<string, Point>): Unit[] {
   const units: Unit[] = [];
   const ofGroup = new Map<string, Unit>();
-  for (const note of notes) {
-    const known = note.groupId && ofGroup.get(note.groupId);
+  for (const card of cards) {
+    const known = card.groupId && ofGroup.get(card.groupId);
     if (known) {
-      known.notes.push(note);
+      known.cards.push(card);
       continue;
     }
-    const unit = { notes: [note], shift: (note.groupId && shifts.get(note.groupId)) || null };
+    const unit = { cards: [card], shift: (card.groupId && shifts.get(card.groupId)) || null };
     units.push(unit);
-    if (note.groupId) ofGroup.set(note.groupId, unit);
+    if (card.groupId) ofGroup.set(card.groupId, unit);
   }
   return units;
 }
 
-/** What the unit takes up: the note, or the frame of the group. */
-function boxOf({ notes }: Unit): Rect {
-  const box = notes.map(noteRect).reduce(union);
-  return notes[0]!.groupId ? framed(box) : box;
+/** What the unit takes up: the card, or the frame of the group. */
+function boxOf({ cards }: Unit): Rect {
+  const box = cards.reduce<Rect>(union, cards[0]!);
+  return cards[0]!.groupId ? framed(box) : box;
 }
 
-function moved(notes: Note[], { x, y }: Point): Note[] {
-  return x === 0 && y === 0 ? notes : notes.map((note) => ({ ...note, x: note.x + x, y: note.y + y }));
+function moved(cards: Card[], { x, y }: Point): Card[] {
+  return x === 0 && y === 0 ? cards : cards.map((card) => ({ ...card, x: card.x + x, y: card.y + y }));
 }
 
-/** The user may have put notes on top of each other. Whatever covers something moves off it. */
+/** The user may have put cards on top of each other. Whatever covers something moves off it. */
 function untangled(units: Unit[]): Unit[] {
   const tidy = units.map((unit) => {
-    const steps = stepsApart(unit.notes.map(noteRect));
-    return { ...unit, notes: unit.notes.flatMap((note, index) => moved([note], steps[index]!)) };
+    const steps = stepsApart(unit.cards);
+    return { ...unit, cards: unit.cards.flatMap((card, index) => moved([card], steps[index]!)) };
   });
   const steps = stepsApart(tidy.map(boxOf));
-  return tidy.map((unit, index) => ({ ...unit, notes: moved(unit.notes, steps[index]!) }));
+  return tidy.map((unit, index) => ({ ...unit, cards: moved(unit.cards, steps[index]!) }));
 }
 
 /** How far each box has to move so that none covers another one. Large boxes stay rather than small ones. */
@@ -120,22 +110,19 @@ function stepsApart(boxes: Rect[]): Point[] {
 /** The shortest way to move all units together to where they cover nothing. */
 function findShift(board: Board, units: Unit[], start: Point): Point | undefined {
   const frames = groupFrames(board);
+  const present = cardsOf(board);
   const boxes = units.filter((unit) => !unit.shift).map(boxOf);
   const growing = units
     .filter((unit) => unit.shift)
     .map((unit) => ({
       shift: unit.shift!,
-      frame: frames.get(unit.notes[0]!.groupId!)!,
-      notes: unit.notes.map(noteRect),
-      members: Object.values(board.notes)
-        .filter(({ groupId }) => groupId === unit.notes[0]!.groupId)
-        .map(noteRect),
+      frame: frames.get(unit.cards[0]!.groupId!)!,
+      cards: unit.cards,
+      members: present.filter(({ groupId }) => groupId === unit.cards[0]!.groupId),
     }));
   const growingFrames = new Set(growing.map(({ frame }) => frame));
-  const fixed = [
-    ...Object.values(board.notes)
-      .filter((note) => !note.groupId)
-      .map(noteRect),
+  const fixed: Rect[] = [
+    ...present.filter((card) => !card.groupId),
     ...[...frames.values()].filter((frame) => !growingFrames.has(frame)),
   ];
 
@@ -146,14 +133,14 @@ function findShift(board: Board, units: Unit[], start: Point): Point | undefined
         Math.abs(shift.x - group.shift.x) > REACH || Math.abs(shift.y - group.shift.y) > REACH,
     );
     if (isFar) return false;
-    // Where the notes were before, they may be as close to others as the user has put them.
+    // Where the cards were before, they may be as close to others as the user has put them.
     const space = shift.x === start.x && shift.y === start.y ? 0 : GAP / 2;
     const at = (rect: Rect) =>
       padded({ ...rect, x: rect.x + shift.x, y: rect.y + shift.y }, space);
 
-    const grown = growing.map(({ frame, notes, members }) => {
-      const added = notes.map(at);
-      const box = union(frame, framed(notes.map((rect) => at(rect)).reduce(union)));
+    const grown = growing.map(({ frame, cards, members }) => {
+      const added = cards.map(at);
+      const box = union(frame, framed(added.reduce(union)));
       return { frame, added, members, box };
     });
     const isClear = boxes.every((box) => {
@@ -163,7 +150,7 @@ function findShift(board: Board, units: Unit[], start: Point): Point | undefined
     if (!isClear) return false;
     return grown.every(({ frame, added, members, box }, index) => {
       const others = grown.filter((_, other) => other !== index);
-      const covers = (rect: Rect) => added.some((note) => overlaps(rect, note));
+      const covers = (rect: Rect) => added.some((card) => overlaps(rect, card));
       // What reached into the frame before is no reason against a place.
       const meets = (rect: Rect, before: Rect) => overlaps(rect, box) && !overlaps(before, frame);
       return (
@@ -175,34 +162,34 @@ function findShift(board: Board, units: Unit[], start: Point): Point | undefined
   });
 }
 
-/** Adds notes to a group on the board: together, or else one by one, or else the group moves. */
-function join(board: Board, unit: Unit): Board {
+/** Adds cards to a group on the board: together, or else one by one, or else the group moves. */
+function join(board: Board, arrivals: Board, unit: Unit): Board {
   const shift = findShift(board, [unit], unit.shift!);
-  if (shift) return withNotes(board, [unit], shift);
-  return joinOneByOne(board, unit) ?? joinAndMove(board, unit);
+  if (shift) return withUnits(board, arrivals, [unit], shift);
+  return joinOneByOne(board, arrivals, unit) ?? joinAndMove(board, arrivals, unit);
 }
 
-/** Each note goes as close as possible to where it was. This has to be fast for hundreds of them. */
-function joinOneByOne(board: Board, unit: Unit): Board | undefined {
-  const space = spaceAround(board, unit.notes[0]!.groupId!);
-  const placed: Note[] = [];
-  for (const note of moved(unit.notes, unit.shift!)) {
+/** Each card goes as close as possible to where it was. This has to be fast for hundreds of them. */
+function joinOneByOne(board: Board, arrivals: Board, unit: Unit): Board | undefined {
+  const space = spaceAround(board, unit.cards[0]!.groupId!);
+  const placed: Card[] = [];
+  for (const card of moved(unit.cards, unit.shift!)) {
+    const { width, height } = card;
     const isFree = (at: Point) =>
-      isClear(space, padded(noteRect(at), at.x === note.x && at.y === note.y ? 0 : GAP / 2));
-    const size = { width: NOTE_WIDTH, height: NOTE_HEIGHT };
-    const place = nearestPlace(note, RINGS, isFree) ?? findRoom(space, size, note);
+      isClear(space, padded({ ...at, width, height }, at.x === card.x && at.y === card.y ? 0 : GAP / 2));
+    const place = nearestPlace(card, RINGS, isFree) ?? findRoom(space, { width, height }, card);
     if (!place) return undefined;
-    addMember(space, place);
-    placed.push({ ...note, ...place });
+    addMember(space, { ...place, width, height });
+    placed.push({ ...card, ...place });
   }
-  return { ...board, notes: { ...board.notes, ...byId(placed) } };
+  return withCards(board, arrivals, placed);
 }
 
-/** The group is closed in, so it moves as a whole to where it has room for all of its notes. */
-function joinAndMove(board: Board, unit: Unit): Board {
-  const groupId = unit.notes[0]!.groupId!;
+/** The group is closed in, so it moves as a whole to where it has room for everything in it. */
+function joinAndMove(board: Board, arrivals: Board, unit: Unit): Board {
+  const groupId = unit.cards[0]!.groupId!;
   const { members, others } = spaceAround(board, groupId);
-  const rects = unit.notes.map(noteRect);
+  const rects: Rect[] = unit.cards;
   const covered = new Boxes(members);
   const shift =
     nearestPlace(unit.shift!, RINGS, ({ x, y }) => {
@@ -211,7 +198,7 @@ function joinAndMove(board: Board, unit: Unit): Board {
         covered.meet(padded({ ...rect, x: rect.x + x, y: rect.y + y }, space)),
       );
     }) ?? shiftBeside(members.reduce(union), rects.reduce(union));
-  const joined = withNotes(board, [unit], shift);
+  const joined = withUnits(board, arrivals, [unit], shift);
   return moveGroup(joined, groupId, shiftToRoom(groupFrames(joined).get(groupId)!, others));
 }
 
@@ -232,11 +219,24 @@ function shiftBeside(all: Rect, box: Rect): Point {
   return ways.reduce((best, way) => (length(way) < length(best) ? way : best));
 }
 
-function withNotes(board: Board, units: Unit[], shift: Point): Board {
-  const notes = units.flatMap((unit) => moved(unit.notes, shift));
-  return { ...board, notes: { ...board.notes, ...byId(notes) } };
+function withUnits(board: Board, arrivals: Board, units: Unit[], shift: Point): Board {
+  return withCards(board, arrivals, units.flatMap((unit) => moved(unit.cards, shift)));
 }
 
-function byId(notes: Note[]): Record<string, Note> {
-  return Object.fromEntries(notes.map((note) => [note.id, note]));
+/** Takes over the notes and photos of the cards, at the places where the cards are now. */
+function withCards(board: Board, arrivals: Board, cards: Card[]): Board {
+  const before = cardsById(arrivals);
+  const ways = cards.map(({ id, x, y }) => {
+    const from = before.get(id)!;
+    return [id, { x: x - from.x, y: y - from.y }] as const;
+  });
+  const { notes, photos } = shiftCards(arrivals, new Map(ways));
+  const isHere = new Set(cards.map((card) => card.id));
+  const here = <T>(items: Readonly<Record<string, T>>, cardOf: (item: T) => string) =>
+    Object.fromEntries(Object.entries(items).filter(([, item]) => isHere.has(cardOf(item))));
+  return {
+    ...board,
+    notes: { ...board.notes, ...here(notes, (note) => note.id) },
+    photos: { ...board.photos, ...here(photos, (photo) => photo.noteId ?? photo.id) },
+  };
 }

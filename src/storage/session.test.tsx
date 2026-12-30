@@ -7,10 +7,12 @@ import type { BoardFile } from "./boardFile";
 import { openBoard } from "./session";
 
 const file: BoardFile = {
-  version: 2,
+  version: 3,
   groups: [],
   arrows: [],
   deleted: [],
+  photos: [],
+  deletedPhotos: [],
   notes: [
     { id: "a", x: 0, y: 0, title: "Kept", body: "text", tags: ["t"], groupId: null, createdAt: 1, updatedAt: 2 },
   ],

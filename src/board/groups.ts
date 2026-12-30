@@ -1,3 +1,4 @@
+import { cardIds, cardsById, cardsOf, findCards, groupIdOf, rectOf, shiftCards } from "./cards";
 import {
   Boxes,
   centerOf,
@@ -6,15 +7,13 @@ import {
   findFreeSpot,
   GAP,
   includes,
-  NOTE_HEIGHT,
   NOTE_WIDTH,
-  noteRect,
   overlaps,
   union,
   type Area,
 } from "./geometry";
 import { tagKey } from "./text";
-import type { Arrow, Board, Group, Note, Point, Rect } from "./types";
+import type { Arrow, Board, Group, Note, Photo, Point, Rect } from "./types";
 
 export const FRAME_PADDING = 18;
 export const FRAME_HEADER = 40;
@@ -28,15 +27,21 @@ export function notesOf(board: Board, groupId: string): Note[] {
   return Object.values(board.notes).filter((note) => note.groupId === groupId);
 }
 
-/** The collapsed group that hides the note, if there is one. */
-export function hiddenIn(board: Board, note: Note): Group | undefined {
-  const group = note.groupId ? board.groups[note.groupId] : undefined;
+/** All photos in the group, also those that stick to a note in it. */
+export function photosOf(board: Board, groupId: string): Photo[] {
+  return Object.values(board.photos).filter(({ id }) => groupIdOf(board, id) === groupId);
+}
+
+/** The collapsed group that hides the note or photo, if there is one. */
+export function hiddenIn(board: Board, id: string): Group | undefined {
+  const groupId = groupIdOf(board, id);
+  const group = groupId ? board.groups[groupId] : undefined;
   return group?.collapsed ? group : undefined;
 }
 
-/** Where an arrow to the note ends on the canvas: at the note, or at the collapsed group that hides it. */
-export function visibleEnd(board: Board, noteId: string): string {
-  return hiddenIn(board, board.notes[noteId]!)?.id ?? noteId;
+/** Where an arrow to a note or photo ends on the canvas: there, or at the collapsed group that hides it. */
+export function visibleEnd(board: Board, id: string): string {
+  return hiddenIn(board, id)?.id ?? id;
 }
 
 /** Arrows that are drawn as one line, because they have the same two ends on the canvas. */
@@ -63,24 +68,24 @@ export function bundleArrows(board: Board): Map<string, Bundle> {
 }
 
 /**
- * The frame around the notes of every group. It is always computed from the
- * notes and stored nowhere, so it cannot disagree with them. `moved` holds
+ * The frame around everything in every group. It is always computed from the notes
+ * and photos and stored nowhere, so it cannot disagree with them. `moved` holds
  * positions that count instead of those on the board, during a drag.
  */
 export function groupFrames(board: Board, moved?: ReadonlyMap<string, Point>): Map<string, Rect> {
   const edges = new Map<string, { left: number; top: number; right: number; bottom: number }>();
-  for (const note of Object.values(board.notes)) {
-    if (!note.groupId) continue;
-    const { x, y } = moved?.get(note.id) ?? note;
-    const edge = edges.get(note.groupId);
+  const cards = moved ? findCards(board, moved) : cardsById(board);
+  for (const { groupId, x, y, width, height } of cards.values()) {
+    if (!groupId) continue;
+    const edge = edges.get(groupId);
     if (!edge) {
-      edges.set(note.groupId, { left: x, top: y, right: x + NOTE_WIDTH, bottom: y + NOTE_HEIGHT });
+      edges.set(groupId, { left: x, top: y, right: x + width, bottom: y + height });
       continue;
     }
     edge.left = Math.min(edge.left, x);
     edge.top = Math.min(edge.top, y);
-    edge.right = Math.max(edge.right, x + NOTE_WIDTH);
-    edge.bottom = Math.max(edge.bottom, y + NOTE_HEIGHT);
+    edge.right = Math.max(edge.right, x + width);
+    edge.bottom = Math.max(edge.bottom, y + height);
   }
   const frames = new Map<string, Rect>();
   for (const [id, { left, top, right, bottom }] of edges) {
@@ -89,7 +94,7 @@ export function groupFrames(board: Board, moved?: ReadonlyMap<string, Point>): M
   return frames;
 }
 
-/** The frame for notes that take up this much. */
+/** The frame for notes and photos that take up this much. */
 export function framed({ x, y, width, height }: Rect): Rect {
   return {
     x: x - FRAME_PADDING,
@@ -117,71 +122,76 @@ export function groupAt(
   return undefined;
 }
 
-/** The box around everything that can be seen of the notes, or null when there are none. */
-export function visibleBox(board: Board, notes: Note[]): Rect | null {
+/** The box around everything that can be seen of the notes and photos, or null when there are none. */
+export function visibleBox(board: Board, ids: string[]): Rect | null {
   const frames = groupFrames(board);
-  const boxes = notes.map((note) => {
-    const group = hiddenIn(board, note);
-    return group ? groupBox(group, frames.get(group.id)!) : noteRect(note);
+  const boxes = ids.map((id) => {
+    const group = hiddenIn(board, id);
+    return group ? groupBox(group, frames.get(group.id)!) : rectOf(board, id)!;
   });
   return boxes.length > 0 ? boxes.reduce(union) : null;
 }
 
-/** Everything a new note or group should keep clear of. Hidden notes count, because they come back. */
+/** Everything that something new should keep clear of. What is hidden counts, because it comes back. */
 export function takenRects(board: Board): Rect[] {
-  const loose = Object.values(board.notes).filter((note) => !note.groupId);
-  return [...loose.map(noteRect), ...groupFrames(board).values()];
+  const loose = cardsOf(board).filter((card) => !card.groupId);
+  return [...loose, ...groupFrames(board).values()];
 }
 
-/** Makes a group of the notes, which leave the groups they were in. */
-export function createGroup(board: Board, id: string, name: string, noteIds: string[]): Board {
-  const members = noteIds.filter((noteId) => board.notes[noteId]);
+/*
+ * From here on, notes and photos are given by their ids. A photo that sticks to a note
+ * stands for the note, because it is always where the note is.
+ */
+
+/** Makes a group of notes and photos, which leave the groups they were in. */
+export function createGroup(board: Board, id: string, name: string, ids: string[]): Board {
+  const members = cardIds(board, ids);
   if (members.length === 0) return board;
   const groups = { ...board.groups, [id]: { id, name, collapsed: false } };
   return withoutEmptyGroups(setGroup({ ...board, groups }, members, id));
 }
 
 /**
- * Adds notes to a group. A note that lies elsewhere moves to a free place next to the
+ * Adds notes and photos to a group. What lies elsewhere moves to a free place next to the
  * others in it. A group without room for them moves as a whole to where there is some.
  */
-export function addToGroup(board: Board, groupId: string, noteIds: string[]): Board {
-  const added = newIn(board, groupId, noteIds);
+export function addToGroup(board: Board, groupId: string, ids: string[]): Board {
+  const added = newIn(board, groupId, ids);
   if (added.length === 0) return board;
   const next = withoutEmptyGroups(setGroup(board, added, groupId));
   const staying = new Set(findStaying(board, next, groupId, added));
   const arriving = added.filter((id) => !staying.has(id));
   if (arriving.length === 0) return next;
 
-  const space = spaceAround(withoutNotes(next, arriving), groupId);
-  const columns = columnsIn(groupFrames(board).get(groupId)!);
-  const places =
-    placeTogether(space, arriving.length, columns) ?? placeOneByOne(space, arriving.length);
+  const space = spaceAround(withoutCards(next, arriving), groupId);
+  const sizes = arriving.map((id) => cardsById(next).get(id)!);
+  const rows = inRows(sizes, widthOf(columnsIn(groupFrames(board).get(groupId)!)));
+  const places = placeTogether(space, rows) ?? placeOneByOne(space, sizes);
   if (places) return withPlaces(next, arriving, places);
 
-  const size = gridSize(arriving.length, columns);
-  const moves = sidesOf(space, size).map((start) => {
-    const grown = union(space.frame, framed({ ...start, ...size }));
+  const moves = sidesOf(space, rows.size).map((start) => {
+    const grown = union(space.frame, framed({ ...start, ...rows.size }));
     return { start, shift: shiftToRoom(grown, space.others) };
   });
   const length = ({ x, y }: Point) => Math.hypot(x, y);
   const { start, shift } = moves.reduce((best, move) =>
     length(move.shift) < length(best.shift) ? move : best,
   );
-  const joined = withPlaces(next, arriving, gridPlaces(start, arriving.length, columns));
+  const joined = withPlaces(next, arriving, startingAt(start, rows));
   return moveGroup(joined, groupId, shift);
 }
 
-/** Adds notes that the user has dropped on a group. In an open one they stay where they are. */
-export function dropIntoGroup(board: Board, groupId: string, noteIds: string[]): Board {
-  const added = newIn(board, groupId, noteIds);
+/** Adds what the user has dropped on a group. In an open one it stays where it is. */
+export function dropIntoGroup(board: Board, groupId: string, ids: string[]): Board {
+  const added = newIn(board, groupId, ids);
   if (!board.groups[groupId]?.collapsed) {
     return added.length > 0 ? withoutEmptyGroups(setGroup(board, added, groupId)) : board;
   }
   let next = board;
   for (const id of added) {
     const joined = withoutEmptyGroups(setGroup(next, [id], groupId));
-    const places = placeTogether(spaceAround(withoutNotes(joined, [id]), groupId), 1, 1);
+    const row = inRows([cardsById(joined).get(id)!], NOTE_WIDTH);
+    const places = placeTogether(spaceAround(withoutCards(joined, [id]), groupId), row);
     // Together they move the group once, and not each on its own.
     if (!places) return addToGroup(board, groupId, added);
     next = withPlaces(joined, [id], places);
@@ -189,20 +199,20 @@ export function dropIntoGroup(board: Board, groupId: string, noteIds: string[]):
   return next;
 }
 
-/** Those of the notes that are not in the group yet. */
-function newIn(board: Board, groupId: string, noteIds: string[]): string[] {
+/** The cards that are not in the group yet. */
+function newIn(board: Board, groupId: string, ids: string[]): string[] {
   if (!board.groups[groupId]) return [];
-  return noteIds.filter((id) => board.notes[id] && board.notes[id].groupId !== groupId);
+  return cardIds(board, ids).filter((id) => groupIdOf(board, id) !== groupId);
 }
 
-/** The added notes that lie in the frame already and do not make it reach anything else. */
+/** The added cards that lie in the frame already and do not make it reach anything else. */
 function findStaying(before: Board, after: Board, groupId: string, added: string[]): string[] {
   // Dropped on a collapsed group, a note must not end up on top of the hidden ones.
   if (before.groups[groupId]!.collapsed) return [];
-  const { frame, others } = spaceAround(withoutNotes(after, added), groupId);
+  const { frame, others } = spaceAround(withoutCards(after, added), groupId);
   let grown = frame;
   return added.filter((id) => {
-    const rect = noteRect(before.notes[id]!);
+    const rect = cardsById(before).get(id)!;
     const wider = union(grown, framed(rect));
     if (!contains(frame, centerOf(rect)) || reachesMore(frame, wider, others)) return false;
     grown = wider;
@@ -222,9 +232,9 @@ export interface Space {
 }
 
 export function spaceAround(board: Board, groupId: string): Space {
-  const notes = notesOf(board, groupId);
-  const members = notes.map(noteRect);
-  const others = takenRects(withoutNotes(board, notes.map((note) => note.id)));
+  const members: Rect[] = cardsOf(board).filter((card) => card.groupId === groupId);
+  const others: Rect[] = cardsOf(board).filter((card) => !card.groupId);
+  for (const [id, frame] of groupFrames(board)) if (id !== groupId) others.push(frame);
   const frame = groupFrames(board).get(groupId)!;
   return { frame, members, others, taken: new Boxes([...members, ...others]) };
 }
@@ -234,7 +244,7 @@ function reachesMore(frame: Rect, grown: Rect, others: Rect[]): boolean {
   return others.some((rect) => overlaps(rect, grown) && !overlaps(rect, frame));
 }
 
-/** The places right beside the notes of the group: below, right, left and above. */
+/** The places right beside what is in the group: below, right, left and above. */
 function sidesOf({ frame }: Space, size: Size): Point[] {
   const left = frame.x + FRAME_PADDING;
   const top = frame.y + FRAME_HEADER;
@@ -246,40 +256,42 @@ function sidesOf({ frame }: Space, size: Size): Point[] {
   ];
 }
 
-/** Added notes lie in a grid that is as wide as the group. */
+/** Added cards lie in rows that are as wide as the group, counted in notes. */
 function columnsIn(frame: Rect): number {
   return Math.max(1, Math.floor((frame.width - 2 * FRAME_PADDING + GAP) / (NOTE_WIDTH + GAP)));
 }
 
-function placeTogether(space: Space, count: number, columns: number): Point[] | undefined {
-  const start = placeBeside(space, gridSize(count, columns));
-  return start && gridPlaces(start, count, columns);
+function widthOf(columns: number): number {
+  return columns * (NOTE_WIDTH + GAP) - GAP;
 }
 
-function placeOneByOne(space: Space, count: number): Point[] | undefined {
-  const size = { width: NOTE_WIDTH, height: NOTE_HEIGHT };
+function placeTogether(space: Space, rows: Rows): Point[] | undefined {
+  const start = placeBeside(space, rows.size);
+  return start && startingAt(start, rows);
+}
+
+function placeOneByOne(space: Space, sizes: Size[]): Point[] | undefined {
   const { frame, members, others } = space;
   const filling = { frame, members: [...members], others, taken: new Boxes([...members, ...others]) };
   const places: Point[] = [];
-  while (places.length < count) {
-    const place = placeBeside(filling, size);
+  for (const { width, height } of sizes) {
+    const place = placeBeside(filling, { width, height });
     if (!place) return undefined;
     places.push(place);
-    addMember(filling, place);
+    addMember(filling, { ...place, width, height });
   }
   return places;
 }
 
-/** Takes a note into the group, so that the next one finds another place. */
-export function addMember(space: Space, place: Point): void {
-  const rect = noteRect(place);
+/** Takes something into the group, so that the next one finds another place. */
+export function addMember(space: Space, rect: Rect): void {
   space.frame = union(space.frame, framed(rect));
   space.members.push(rect);
   space.taken.add(rect);
 }
 
 /**
- * A free place for more notes of a group. It is right beside the frame where the frame
+ * A free place for more cards of a group. It is right beside the frame where the frame
  * can grow without reaching anything else, or else the closest place where it can.
  */
 function placeBeside(space: Space, size: Size): Point | undefined {
@@ -347,34 +359,30 @@ export function shiftToRoom(frame: Rect, others: Rect[]): Point {
 }
 
 export function moveGroup(board: Board, groupId: string, shift: Point): Board {
-  const moved = notesOf(board, groupId).map(
-    (note) => [note.id, { ...note, x: note.x + shift.x, y: note.y + shift.y }] as const,
-  );
-  return { ...board, notes: { ...board.notes, ...Object.fromEntries(moved) } };
+  const members = cardsOf(board).filter((card) => card.groupId === groupId);
+  return shiftCards(board, new Map(members.map(({ id }) => [id, shift])));
 }
 
-function withPlaces(board: Board, noteIds: string[], places: Point[]): Board {
-  const notes = { ...board.notes };
-  noteIds.forEach((id, index) => {
-    notes[id] = { ...notes[id]!, ...places[index]! };
+function withPlaces(board: Board, ids: string[], places: Point[]): Board {
+  const cards = cardsById(board);
+  const ways = ids.map((id, index) => {
+    const { x, y } = cards.get(id)!;
+    return [id, { x: places[index]!.x - x, y: places[index]!.y - y }] as const;
   });
-  return { ...board, notes };
+  return shiftCards(board, new Map(ways));
 }
 
-/** Takes notes out of their groups. One that would still lie in the frame moves out of it. */
-export function removeFromGroup(board: Board, noteIds: string[]): Board {
-  const removed = noteIds.filter((id) => board.notes[id]?.groupId);
+/** Takes notes and photos out of their groups. What would still lie in the frame moves out of it. */
+export function removeFromGroup(board: Board, ids: string[]): Board {
+  const removed = cardIds(board, ids).filter((id) => groupIdOf(board, id));
   if (removed.length === 0) return board;
   let next = withoutEmptyGroups(setGroup(board, removed, null));
   for (const id of removed) {
-    const others = { ...next, notes: { ...next.notes } };
-    delete (others.notes as Record<string, Note>)[id];
-    const note = next.notes[id]!;
-    const frame = groupFrames(others).get(board.notes[id]!.groupId!);
-    if (!frame || !overlaps(frame, noteRect(note))) continue;
-    const size = { width: NOTE_WIDTH, height: NOTE_HEIGHT };
-    const place = findFreeSpot(size, note, takenRects(others));
-    next = { ...next, notes: { ...next.notes, [id]: { ...note, ...place } } };
+    const others = withoutCards(next, [id]);
+    const card = cardsById(next).get(id)!;
+    const frame = groupFrames(others).get(groupIdOf(board, id)!);
+    if (!frame || !overlaps(frame, card)) continue;
+    next = withPlaces(next, [id], [findFreeSpot(card, card, takenRects(others))]);
   }
   return next;
 }
@@ -389,23 +397,24 @@ export function changeGroup(board: Board, id: string, change: Partial<Omit<Group
   return { ...board, groups: { ...board.groups, [id]: { ...group, ...change } } };
 }
 
-/** Deletes groups but not the notes in them. */
+/** Deletes groups but not what is in them. */
 export function deleteGroups(board: Board, ids: string[]): Board {
   const groups = new Set(ids.filter((id) => board.groups[id]));
   if (groups.size === 0) return board;
-  const members = Object.values(board.notes).filter(({ groupId }) => groupId && groups.has(groupId));
+  const members = cardsOf(board).filter(({ groupId }) => groupId && groups.has(groupId));
   return withoutEmptyGroups(
     setGroup(
       board,
-      members.map((note) => note.id),
+      members.map((card) => card.id),
       null,
     ),
   );
 }
 
-/** A group lives as long as it has notes: without them it would have no place on the canvas. */
+/** A group lives as long as something is in it: otherwise it would have no place on the canvas. */
 export function withoutEmptyGroups(board: Board): Board {
-  const used = new Set(Object.values(board.notes).map((note) => note.groupId));
+  const items = [...Object.values(board.notes), ...Object.values(board.photos)];
+  const used = new Set(items.map((item) => item.groupId));
   const groups = Object.values(board.groups);
   const kept = groups.filter((group) => used.has(group.id));
   if (kept.length === groups.length) return board;
@@ -448,12 +457,16 @@ export function groupByTag(board: Board, tag: string, newId: string): TagGroupin
  * When that is already so, they stay where the user has put them.
  */
 function gather(board: Board, noteIds: string[]): Board {
-  const taken = takenRects(withoutNotes(board, noteIds));
+  const taken = takenRects(withoutCards(board, noteIds));
   const frame = groupFrames(createGroup(board, "frame", "", noteIds)).get("frame")!;
   if (!taken.some((rect) => overlaps(rect, frame))) return board;
 
   const columns = Math.ceil(Math.sqrt(noteIds.length));
-  const size = framed({ x: 0, y: 0, ...gridSize(noteIds.length, columns) });
+  const rows = inRows(
+    noteIds.map((id) => cardsById(board).get(id)!),
+    widthOf(columns),
+  );
+  const size = framed({ x: 0, y: 0, ...rows.size });
   const middle = centerOf(frame);
   const wanted = {
     x: Math.round(middle.x - size.width / 2),
@@ -461,31 +474,48 @@ function gather(board: Board, noteIds: string[]): Board {
   };
   const place = findFreeSpot(size, wanted, taken);
   const start = { x: place.x + FRAME_PADDING, y: place.y + FRAME_HEADER };
-  return withPlaces(board, noteIds, gridPlaces(start, noteIds.length, columns));
+  return withPlaces(board, noteIds, startingAt(start, rows));
 }
 
-function withoutNotes(board: Board, noteIds: string[]): Board {
-  const left = new Set(noteIds);
-  const kept = Object.entries(board.notes).filter(([id]) => !left.has(id));
-  return { ...board, notes: Object.fromEntries(kept) };
+/** The board for finding places on it. The photos on a note that is left out are no longer cards. */
+function withoutCards(board: Board, ids: string[]): Board {
+  const left = new Set(ids);
+  const kept = <T>(items: Readonly<Record<string, T>>) =>
+    Object.fromEntries(Object.entries(items).filter(([id]) => !left.has(id)));
+  return { ...board, notes: kept(board.notes), photos: kept(board.photos) };
 }
 
-function setGroup(board: Board, noteIds: string[], groupId: string | null): Board {
+function setGroup(board: Board, ids: string[], groupId: string | null): Board {
   const notes = { ...board.notes };
-  for (const id of noteIds) notes[id] = { ...notes[id]!, groupId };
-  return { ...board, notes };
+  const photos = { ...board.photos };
+  for (const id of ids) {
+    if (notes[id]) notes[id] = { ...notes[id], groupId };
+    else photos[id] = { ...photos[id]!, groupId };
+  }
+  return { ...board, notes, photos };
 }
 
-function gridSize(count: number, columns: number): Size {
-  return {
-    width: Math.min(columns, count) * (NOTE_WIDTH + GAP) - GAP,
-    height: Math.ceil(count / columns) * (NOTE_HEIGHT + GAP) - GAP,
-  };
+/** Places next to each other, given from the first one, and the size of all of them. */
+interface Rows {
+  places: Point[];
+  size: Size;
 }
 
-export function gridPlaces(start: Point, count: number, columns: number): Point[] {
-  return Array.from({ length: count }, (_, index) => ({
-    x: start.x + (index % columns) * (NOTE_WIDTH + GAP),
-    y: start.y + Math.floor(index / columns) * (NOTE_HEIGHT + GAP),
-  }));
+/** Starts a new row whenever the next one would go beyond the width. */
+function inRows(sizes: Size[], width: number): Rows {
+  const places: Point[] = [];
+  const size = { width: 0, height: 0 };
+  let [x, y] = [0, 0];
+  for (const next of sizes) {
+    if (x > 0 && x + next.width > width) [x, y] = [0, size.height + GAP];
+    places.push({ x, y });
+    size.width = Math.max(size.width, x + next.width);
+    size.height = Math.max(size.height, y + next.height);
+    x += next.width + GAP;
+  }
+  return { places, size };
+}
+
+function startingAt(start: Point, { places }: Rows): Point[] {
+  return places.map(({ x, y }) => ({ x: start.x + x, y: start.y + y }));
 }

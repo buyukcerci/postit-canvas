@@ -3,19 +3,28 @@ import {
   connect,
   createNote,
   deleteArrows,
-  deleteNotes,
+  deleteItems,
   dropExpired,
   editNote,
   findArrow,
   moveEnds,
-  moveNotes,
   putNote,
-  restoreNote,
+  restoreItem,
   reverseArrow,
   setDirected,
   type NoteText,
 } from "../board/board";
-import { centerOf, findFreeSpot, NOTE_HEIGHT, NOTE_WIDTH, noteRect } from "../board/geometry";
+import { cardIds, cardsOf, groupIdOf, itemOf, moveItems, rectOf } from "../board/cards";
+import {
+  centerOf,
+  contains,
+  findFreeSpot,
+  NOTE_HEIGHT,
+  NOTE_WIDTH,
+  noteRect,
+  overlapOf,
+  overlaps,
+} from "../board/geometry";
 import {
   addToGroup,
   bundleArrows,
@@ -28,13 +37,22 @@ import {
   groupFrames,
   groupName,
   hiddenIn,
-  notesOf,
+  photosOf,
   removeFromGroup,
   takenRects,
+  withoutEmptyGroups,
 } from "../board/groups";
 import { toggleBox } from "../board/markup";
 import { addBoard } from "../board/merge";
-import { emptyBoard, type Board, type Group, type Point, type Side } from "../board/types";
+import { changePhoto, createPhoto, photoSize, putPhoto, stick, type Picture } from "../board/photos";
+import { noteTitle } from "../board/text";
+import {
+  emptyBoard,
+  type Board,
+  type Group,
+  type Point,
+  type Side,
+} from "../board/types";
 import type { SaveStatus } from "../storage/autosave";
 import type { Loaded, Notice, Settings } from "../storage/backend";
 
@@ -65,6 +83,8 @@ export interface PendingImport {
   name: string;
   board: Board;
   savedAt: number | null;
+  /** The names of the photos that would be shown as empty frames. */
+  missing: string[];
 }
 
 /** "close" is the close button of the window, "quit" ends the app in any case. */
@@ -80,6 +100,8 @@ export interface AppState {
   /** Ids of everything that is selected on the canvas. */
   selection: ReadonlySet<string>;
   editing: { id: string; field: EditField } | null;
+  /** The photo that is shown large over the window. */
+  largePhoto: string | null;
   /** The groups that moved last because they had no room for added notes. They should be in view. */
   movedGroups: readonly string[];
   /** The canvas is usable only in "ready". */
@@ -97,8 +119,8 @@ export interface AppState {
   isTransferring: boolean;
   transferResult: TransferResult | null;
   pendingImport: PendingImport | null;
-  /** Why the import that the user has asked for did not happen. */
-  importProblem: string | null;
+  /** Why the import that the user has asked for did not happen, and the message of the system. */
+  importProblem: { text: string; detail: string } | null;
 }
 
 export const initialState: AppState = {
@@ -108,6 +130,7 @@ export const initialState: AppState = {
   toast: null,
   selection: new Set(),
   editing: null,
+  largePhoto: null,
   movedGroups: [],
   phase: { status: "loading" },
   settings: { look: null, closeToTray: true, trayExplained: false },
@@ -137,17 +160,22 @@ interface CommitOptions {
   action: string;
   /** Joins the change with the step before it when that has the same kind. */
   joinAs?: string;
+  /** Joins them however long the pause is, as while the mouse button is held. */
+  untilDone?: boolean;
 }
 
 /** The only way for a user action to change the board. It makes the step for undo. */
-function commit({ action, joinAs = "" }: CommitOptions, change: (board: Board) => Board): boolean {
+function commit(
+  { action, joinAs = "", untilDone = false }: CommitOptions,
+  change: (board: Board) => Board,
+): boolean {
   const { board, past } = get();
   const next = change(board);
   if (next === board) return false;
 
   const now = Date.now();
-  const joins =
-    joinAs !== "" && lastChange.kind === joinAs && now - lastChange.at < STEP_PAUSE_MS;
+  const isPaused = !untilDone && now - lastChange.at >= STEP_PAUSE_MS;
+  const joins = joinAs !== "" && lastChange.kind === joinAs && !isPaused;
   lastChange = { kind: joinAs, at: now };
   set({
     board: next,
@@ -193,10 +221,9 @@ export function hideToast(): void {
   set({ toast: null });
 }
 
-/** Whether a note or group with this id can be seen, and so selected or edited. */
+/** Whether a note, photo or group with this id can be seen, and so selected or edited. */
 function isOnCanvas(board: Board, id: string): boolean {
-  const note = board.notes[id];
-  return note ? !hiddenIn(board, note) : Boolean(board.groups[id]);
+  return itemOf(board, id) ? !hiddenIn(board, id) : Boolean(board.groups[id]);
 }
 
 /** The arrows that are drawn on their own. One of several in the same line cannot be selected. */
@@ -222,7 +249,7 @@ export function select(ids: Iterable<string>): void {
   set({ selection, editing: editing && selection.has(editing.id) ? editing : null });
 }
 
-/** Opens a note for writing, or the name of a group. */
+/** Opens a note for writing, or the title of a photo or the name of a group. */
 export function startEditing(id: string, field?: EditField): void {
   const { board } = get();
   if (!isOnCanvas(board, id)) return;
@@ -233,12 +260,14 @@ export function startEditing(id: string, field?: EditField): void {
   });
 }
 
-/** Selects all notes. Hidden ones are represented by their collapsed group. */
+/** Selects all notes and photos. Hidden ones are represented by their collapsed group. */
 export function selectAll(): void {
   const { board } = get();
   const collapsed = Object.values(board.groups).filter((group) => group.collapsed);
   select([
-    ...Object.keys(board.notes).filter((id) => isOnCanvas(board, id)),
+    ...[...Object.keys(board.notes), ...Object.keys(board.photos)].filter((id) =>
+      isOnCanvas(board, id),
+    ),
     ...collapsed.map((group) => group.id),
   ]);
 }
@@ -274,6 +303,82 @@ export function addNote(center: Point, options: { avoidOthers?: boolean } = {}):
   return id;
 }
 
+/**
+ * Adds photos as one step and selects them. The middle of the first one is at `center`. There
+ * it sticks to a note or becomes a part of a group. The others lie beside it: in the same
+ * group, or else in free places.
+ */
+export function addPhotos(
+  pictures: Picture[],
+  center: Point,
+  options: { avoidOthers?: boolean } = {},
+): string[] {
+  const now = Date.now();
+  const ids: string[] = [];
+  commit({ action: pictures.length === 1 ? "add photo" : "add photos" }, (before) => {
+    let next = before;
+    let joined: Group | undefined;
+    for (const picture of pictures) {
+      const id = crypto.randomUUID();
+      const photo = createPhoto(id, { x: 0, y: 0 }, picture, now);
+      const size = photoSize(photo);
+      const wanted = {
+        x: Math.round(center.x - size.width / 2),
+        y: Math.round(center.y - size.height / 2),
+      };
+      const isFirst = ids.length === 0;
+      const at = isFirst && !options.avoidOthers ? wanted : findFreeSpot(size, wanted, takenRects(next));
+      const note = isFirst && !options.avoidOthers ? noteAt(next, center) : undefined;
+      if (isFirst && !note) joined = groupAt(next, groupFrames(next), centerOf({ ...at, ...size }));
+      next = putPhoto(next, { ...photo, ...at });
+      if (note) next = stick(next, id, note);
+      else if (joined && isFirst) next = dropIntoGroup(next, joined.id, [id]);
+      else if (joined) next = addToGroup(next, joined.id, [id]);
+      ids.push(id);
+    }
+    return next;
+  });
+  select(ids);
+  return ids;
+}
+
+/** The note at a place on the canvas, the upper one of several. */
+function noteAt(board: Board, point: Point): string | undefined {
+  return Object.values(board.notes)
+    .filter((note) => !hiddenIn(board, note.id) && contains(noteRect(note), point))
+    .at(-1)?.id;
+}
+
+export function writePhotoTitle(id: string, title: string): void {
+  commit({ action: "edit title", joinAs: `edit ${id}` }, (board) => changePhoto(board, id, { title }));
+}
+
+/** Changes the size of a photo while the mouse pulls at its corner. `pull` is one step for undo. */
+export function resizePhoto(id: string, width: number, pull: string): void {
+  commit({ action: "resize photo", joinAs: pull, untilDone: true }, (board) =>
+    changePhoto(board, id, { width }),
+  );
+}
+
+/** The corner was let go. */
+export function endResize(id: string, pull: string): void {
+  commit({ action: "resize photo", joinAs: pull, untilDone: true }, (board) => loosen(board, [id]));
+}
+
+/** Lets go of photos that no longer touch the note that they stick to. */
+function loosen(board: Board, ids: Iterable<string>): Board {
+  let next = board;
+  for (const id of ids) {
+    const noteId = next.photos[id]?.noteId;
+    if (noteId && !overlaps(rectOf(next, id)!, rectOf(next, noteId)!)) next = stick(next, id, null);
+  }
+  return next;
+}
+
+export function showLarge(id: string | null): void {
+  set({ largePhoto: id });
+}
+
 export function writeNote(id: string, text: Partial<NoteText>): void {
   commit({ action: "edit note", joinAs: `edit ${id}` }, (board) =>
     editNote(board, id, text, Date.now()),
@@ -287,73 +392,136 @@ export function tick(id: string, box: number): void {
   );
 }
 
-/** Moves notes with the arrow keys. */
+/** Moves notes and photos with the arrow keys. */
 export function nudge(positions: ReadonlyMap<string, Point>): void {
-  commit({ action: "move", joinAs: "arrow keys" }, (board) => moveNotes(board, positions));
+  commit({ action: "move", joinAs: "arrow keys" }, (board) => {
+    const next = moveItems(board, positions);
+    return next === board ? board : loosen(next, positions.keys());
+  });
 }
 
 /**
- * Puts notes down after a drag. A note without a group that ends inside a group
- * becomes a part of it; a note that is in a group stays in it, wherever it ends.
+ * Puts notes and photos down after a drag. A photo that ends on a note sticks to it. What
+ * is in no group and ends inside one becomes a part of it; what is in a group stays in it,
+ * wherever it ends.
  */
 export function drop(positions: ReadonlyMap<string, Point>): void {
   const joined: Group[] = [];
   const before = get().board;
+  const under = findNotesUnder(before, positions);
   const changed = commit({ action: "move" }, (board) => {
-    let next = moveNotes(board, positions);
+    let next = moveItems(board, positions);
+    for (const id of positions.keys()) next = stick(next, id, under.get(id) ?? null);
     const dropped = new Map<string, string[]>();
-    for (const [noteId, groupId] of findDropTargets(board, positions)) {
-      dropped.set(groupId, [...(dropped.get(groupId) ?? []), noteId]);
+    for (const [id, groupId] of findDropTargets(board, positions, under)) {
+      dropped.set(groupId, [...(dropped.get(groupId) ?? []), id]);
     }
-    for (const [groupId, noteIds] of dropped) {
-      next = dropIntoGroup(next, groupId, noteIds);
+    for (const [groupId, ids] of dropped) {
+      next = dropIntoGroup(next, groupId, ids);
       joined.push(next.groups[groupId]!);
     }
-    return next;
+    // The last photo of a group may stick to a note outside of it now.
+    return withoutEmptyGroups(next);
   });
+  if (!changed) return;
   followGroups(before, joined.map((group) => group.id));
-  if (changed && joined.length > 0) {
-    const names = [...new Set(joined.map(groupName))].join(", ");
-    set({ toast: { text: `Added to ${names}`, canUndo: true } });
+  const texts = [];
+  const notes = new Set([...under].filter(([id, noteId]) => before.photos[id]!.noteId !== noteId).map(([, id]) => id));
+  if (notes.size > 0) {
+    texts.push(`Sticks to ${[...notes].map((id) => noteTitle(before.notes[id]!)).join(", ")}`);
   }
+  if (joined.length > 0) texts.push(`Added to ${[...new Set(joined.map(groupName))].join(", ")}`);
+  if (texts.length > 0) set({ toast: { text: texts.join(". "), canUndo: true } });
 }
 
-/** For notes on the move: which of them would join which group if they were dropped now. */
-export function findDropTargets(
+/** A photo sticks to a note when at least this part of the smaller of the two is covered. */
+const STICKS_FROM = 0.2;
+
+/**
+ * For photos on the move: the note that each of them would stick to if it was dropped now.
+ * Of several notes it is the one with the most of the photo on it. A note that moves
+ * along does not count: the two were simply dragged together.
+ */
+export function findNotesUnder(
   board: Board,
   positions: ReadonlyMap<string, Point>,
 ): Map<string, string> {
+  const found = new Map<string, string>();
+  const photos = [...positions].filter(([id]) => board.photos[id]);
+  if (photos.length === 0) return found;
+  const notes = Object.values(board.notes).filter(
+    ({ id }) => !positions.has(id) && !hiddenIn(board, id),
+  );
+  for (const [id, position] of photos) {
+    const rect = { ...position, ...photoSize(board.photos[id]!) };
+    let most = STICKS_FROM * Math.min(rect.width * rect.height, NOTE_WIDTH * NOTE_HEIGHT);
+    for (const note of notes) {
+      const covered = overlapOf(rect, noteRect(note));
+      if (covered < most) continue;
+      most = covered;
+      found.set(id, note.id);
+    }
+  }
+  return found;
+}
+
+/**
+ * For notes and photos on the move: which of them would join which group if they were
+ * dropped now. `under` has the photos that stick to a note instead.
+ */
+export function findDropTargets(
+  board: Board,
+  positions: ReadonlyMap<string, Point>,
+  under: ReadonlyMap<string, string> = findNotesUnder(board, positions),
+): Map<string, string> {
   const targets = new Map<string, string>();
-  const loose = [...positions].filter(([id]) => board.notes[id]?.groupId === null);
+  // A photo that is pulled off a note is in no group any more.
+  const isPulled = (id: string) => Boolean(board.photos[id]?.noteId);
+  const isLoose = (id: string) => itemOf(board, id) && (isPulled(id) || !groupIdOf(board, id));
+  const loose = [...positions].filter(([id]) => isLoose(id) && !under.has(id));
   if (loose.length === 0) return targets;
   // A group that moves along is not a target: its frame was simply dragged together with the note.
-  const moving = new Set([...positions.keys()].map((id) => board.notes[id]?.groupId));
-  const frames = groupFrames(board);
+  const others = [...positions.keys()].filter((id) => !isPulled(id));
+  const moving = new Set(others.map((id) => groupIdOf(board, id)));
+  const pulled = new Map([...positions].filter(([id]) => isPulled(id)));
+  const frames = groupFrames(board, pulled);
   for (const id of moving) if (id) frames.delete(id);
   for (const [id, position] of loose) {
-    const group = groupAt(board, frames, centerOf(noteRect(position)));
+    const { width, height } = rectOf(board, id)!;
+    const group = groupAt(board, frames, centerOf({ ...position, width, height }));
     if (group) targets.set(id, group.id);
   }
   return targets;
 }
 
 export function deleteSelection(): void {
-  const notes = selectedNoteIds(get());
+  const items = selectedItemIds(get());
   const groups = selectedGroupIds(get());
   const arrows = selectedArrowIds(get());
+  const before = get().board;
   const changed = commit({ action: "delete" }, (board) =>
-    deleteNotes(deleteGroups(deleteArrows(board, arrows), groups), notes, Date.now()),
+    deleteItems(deleteGroups(deleteArrows(board, arrows), groups), items, Date.now()),
   );
   if (!changed) return;
+  const gone = (kind: "notes" | "photos") =>
+    Object.keys(before[kind]).length - Object.keys(get().board[kind]).length;
+  const [notes, photos] = [gone("notes"), gone("photos")];
   let text;
-  if (notes.length > 0) text = notes.length === 1 ? "Note deleted" : `${countNotes(notes.length)} deleted`;
-  else if (groups.length > 0) text = "Group deleted, its notes are still there";
+  if (notes + photos === 1) text = notes === 1 ? "Note deleted" : "Photo deleted";
+  else if (notes + photos > 0) text = `${countItems(notes, photos, " and ")} deleted`;
+  else if (groups.length > 0) text = `Group deleted, its ${nameContent(before, groups)} are still there`;
   else text = arrows.length === 1 ? "Arrow deleted" : `${arrows.length} arrows deleted`;
   set({ toast: { text, canUndo: true } });
 }
 
+/** Groups without photos are only spoken of with their notes. */
+function nameContent(board: Board, groupIds: string[]): string {
+  const hasPhotos = groupIds.some((id) => photosOf(board, id).length > 0);
+  return hasPhotos ? "notes and photos" : "notes";
+}
+
 /**
- * Draws an arrow between two notes and selects it. If there is one already, it
+ * Draws an arrow between two notes or photos and selects it. If there is one already, it
  * is selected instead, and moves to the given dots.
  */
 export function connectNotes(
@@ -364,9 +532,10 @@ export function connectNotes(
   if (from === to) return;
   const group = get().board.groups[to];
   if (group) {
+    const what = photosOf(get().board, to).length > 0 ? "note or photo" : "note";
     const text = group.collapsed
-      ? "Expand the group to connect with a note in it"
-      : "Drop the arrow on a note in the group";
+      ? `Expand the group to connect with a ${what} in it`
+      : `Drop the arrow on a ${what} in the group`;
     set({ toast: { text, canUndo: false } });
     return;
   }
@@ -379,7 +548,9 @@ export function connectNotes(
       );
     select([existing.id]);
     if (moved) return;
-    set({ toast: { text: "These notes are already connected", canUndo: false } });
+    const { photos } = get().board;
+    const text = `These ${photos[from] || photos[to] ? "two" : "notes"} are already connected`;
+    set({ toast: { text, canUndo: false } });
     return;
   }
   const id = crypto.randomUUID();
@@ -399,51 +570,86 @@ export function reverse(id: string): void {
 }
 
 export function restore(id: string): void {
-  commit({ action: "restore note" }, (board) => expandFor(restoreNote(board, id), id));
+  const action = get().board.deletedPhotos[id] ? "restore photo" : "restore note";
+  commit({ action }, (board) => expandFor(restoreItem(board, id), id));
   select([id]);
 }
 
-function expandFor(board: Board, noteId: string): Board {
-  const groupId = board.notes[noteId]?.groupId;
+function expandFor(board: Board, id: string): Board {
+  const groupId = groupIdOf(board, id);
   return groupId ? changeGroup(board, groupId, { collapsed: false }) : board;
 }
 
-/** Puts the board of a file in the place of everything. */
-export function replaceBoard(imported: Board): void {
+/**
+ * Puts the board of a file in the place of everything. `missing` has the names of the
+ * photos whose files are not there.
+ */
+export function replaceBoard(imported: Board, missing: string[] = []): void {
   set({ editing: null, selection: new Set() });
   commit({ action: "import" }, () => dropExpired({ ...imported }, Date.now()));
-  const text = `Your notes are replaced with ${countNotes(Object.keys(imported.notes).length)} from the file`;
-  set({ toast: { text, canUndo: true } });
+  const { notes, photos } = get().board;
+  const count = countItems(Object.keys(notes).length, Object.keys(photos).length, " and ");
+  const text = `Your notes are replaced with ${count} from the file`;
+  const lost = countLost(missing);
+  set({ toast: { text: lost ? `${text}. ${lost}` : text, canUndo: true } });
 }
 
-/** Adds what is in the board of a file and not here, and selects the added notes. Returns their ids. */
-export function addImported(imported: Board): string[] {
+/**
+ * Adds what is in the board of a file and not here, and selects the added notes and photos.
+ * Returns their ids.
+ */
+export function addImported(imported: Board, missing: string[] = []): string[] {
   const merge = addBoard(get().board, imported, () => crypto.randomUUID(), Date.now());
   const changed = commit({ action: "import" }, () => merge.board);
   if (merge.added.length > 0) select(merge.added);
 
-  let text = `${countNotes(merge.added.length)} added, ${merge.present} already there.`;
+  const photos = merge.added.filter((id) => merge.board.photos[id]).length;
+  const added = countItems(merge.added.length - photos, photos, " and ");
+  let text = `${added} added, ${merge.present} already there.`;
   if (merge.added.length === 0 && merge.arrows > 0) {
     text += ` ${merge.arrows === 1 ? "1 arrow" : `${merge.arrows} arrows`} added.`;
   }
-  if (merge.deleted > 0) text += ` ${countNotes(merge.deleted)} added to Recently deleted.`;
-  set({ toast: { text, canUndo: changed } });
+  if (merge.deleted + merge.deletedPhotos > 0) {
+    text += ` ${countItems(merge.deleted, merge.deletedPhotos, " and ")} added to Recently deleted.`;
+  }
+  set({ toast: { text: `${text} ${countLost(missing)}`.trim(), canUndo: changed } });
   return merge.added;
+}
+
+/** What the user has to know about photos on the canvas without a picture file. */
+function countLost(missing: string[]): string {
+  const lost = Object.values(get().board.photos).filter(({ file }) => missing.includes(file)).length;
+  if (lost === 0) return "";
+  return lost === 1
+    ? "1 photo is an empty frame, because its picture file is missing."
+    : `${lost} photos are empty frames, because their picture files are missing.`;
 }
 
 export function countNotes(count: number): string {
   return count === 1 ? "1 note" : `${count} notes`;
 }
 
+export function countPhotos(count: number): string {
+  return count === 1 ? "1 photo" : `${count} photos`;
+}
+
+/** For example "2 notes, 1 photo". What there is none of is left out. */
+export function countItems(notes: number, photos: number, joint = ", "): string {
+  if (photos === 0) return countNotes(notes);
+  return notes === 0 ? countPhotos(photos) : `${countNotes(notes)}${joint}${countPhotos(photos)}`;
+}
+
 export function groupSelection(): void {
-  const notes = selectedNoteIds(get());
-  if (notes.length === 0) return;
-  const moved = notes.filter((id) => get().board.notes[id]!.groupId).length;
+  const items = cardIds(get().board, selectedItemIds(get()));
+  if (items.length === 0) return;
+  const { board } = get();
+  const moved = items.filter((id) => groupIdOf(board, id));
   const id = crypto.randomUUID();
-  commit({ action: "group" }, (board) => createGroup(board, id, "New group", notes));
+  commit({ action: "group" }, (board) => createGroup(board, id, "New group", items));
   startEditing(id);
-  if (moved > 0) {
-    const text = `${countNotes(moved)} left another group for this one`;
+  if (moved.length > 0) {
+    const photos = moved.filter((id) => board.photos[id]).length;
+    const text = `${countItems(moved.length - photos, photos, " and ")} left another group for this one`;
     set({ toast: { text, canUndo: true } });
   }
 }
@@ -467,7 +673,7 @@ export function groupTag(tag: string): string | null {
   return groupId;
 }
 
-/** Selects a note and makes sure that it can be seen. */
+/** Selects a note or photo and makes sure that it can be seen. */
 export function reveal(id: string): void {
   commit({ action: "expand group" }, (board) => expandFor(board, id));
   select([id]);
@@ -475,23 +681,27 @@ export function reveal(id: string): void {
 
 export function addSelectionToGroup(groupId: string): void {
   const before = get().board;
-  const notes = selectedNoteIds(get());
-  commit({ action: "add to group" }, (board) => addToGroup(board, groupId, notes));
+  const items = selectedItemIds(get());
+  commit({ action: "add to group" }, (board) => addToGroup(board, groupId, items));
   followGroups(before, [groupId]);
 }
 
-/** Tells the canvas which of the groups had no room for added notes and moved. */
+/** Tells the canvas which of the groups had no room for what was added and moved. */
 function followGroups(before: Board, groupIds: string[]): void {
   const { board } = get();
-  const movedGroups = groupIds.filter((id) =>
-    notesOf(before, id).some(({ id, x, y }) => board.notes[id]!.x !== x || board.notes[id]!.y !== y),
+  const movedGroups = groupIds.filter((groupId) =>
+    cardsOf(before).some((card) => {
+      if (card.groupId !== groupId) return false;
+      const [from, to] = [itemOf(before, card.id)!, itemOf(board, card.id)!];
+      return from.x !== to.x || from.y !== to.y;
+    }),
   );
   if (movedGroups.length > 0) set({ movedGroups });
 }
 
 export function removeSelectionFromGroup(): void {
-  const notes = selectedNoteIds(get());
-  commit({ action: "remove from group" }, (board) => removeFromGroup(board, notes));
+  const items = selectedItemIds(get());
+  commit({ action: "remove from group" }, (board) => removeFromGroup(board, items));
 }
 
 export function renameGroup(id: string, name: string): void {
@@ -512,9 +722,9 @@ export function toggleCollapsed(id: string): void {
 
 type Selected = Pick<AppState, "board" | "selection">;
 
-/** In the order in which they were selected. */
-export function selectedNoteIds({ board, selection }: Selected): string[] {
-  return [...selection].filter((id) => board.notes[id]);
+/** The notes and photos, in the order in which they were selected. */
+export function selectedItemIds({ board, selection }: Selected): string[] {
+  return [...selection].filter((id) => itemOf(board, id));
 }
 
 export function selectedGroupIds({ board, selection }: Selected): string[] {

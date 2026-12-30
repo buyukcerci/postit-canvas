@@ -3,12 +3,15 @@ fn main() {
     let commands = tauri_build::AppManifest::new().commands(&[
         "load_board",
         "save_board",
+        "add_photo",
+        "save_preview",
         "load_settings",
         "save_settings",
         "hide_to_tray",
         "show_page",
         "export_board",
         "choose_import",
+        "bring_photos",
         "keep_copy",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))

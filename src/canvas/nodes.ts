@@ -65,7 +65,7 @@ export function createNodeBuilder(): (input: Input) => CanvasNode[] {
     }
 
     for (const note of Object.values(board.notes)) {
-      if (hiddenIn(board, note)) continue;
+      if (hiddenIn(board, note.id)) continue;
       const { x, y } = dragged.get(note.id) ?? note;
       const selected = selection.has(note.id);
       const field = editing?.id === note.id ? editing.field : null;

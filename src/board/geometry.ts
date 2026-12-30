@@ -15,6 +15,13 @@ export function overlaps(a: Rect, b: Rect): boolean {
   );
 }
 
+/** How much of the canvas both boxes cover. */
+export function overlapOf(a: Rect, b: Rect): number {
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return Math.max(0, width) * Math.max(0, height);
+}
+
 /** The smallest box around both. */
 export function union(a: Rect, b: Rect): Rect {
   const x = Math.min(a.x, b.x);

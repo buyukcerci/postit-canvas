@@ -12,7 +12,7 @@ import {
   reverse,
   selectedArrowIds,
   selectedGroupIds,
-  selectedNoteIds,
+  selectedItemIds,
   startEditing,
   toggleCollapsed,
   toggleDirected,
@@ -27,7 +27,7 @@ export function SelectionBar() {
   const isEditing = useApp((state) => state.editing !== null);
   if (isEditing) return null;
 
-  const notes = selectedNoteIds({ board, selection });
+  const notes = selectedItemIds({ board, selection });
   const arrows = selectedArrowIds({ board, selection });
   const groups = selectedGroupIds({ board, selection });
   if (notes.length > 0) return <NoteActions ids={notes} groupCount={groups.length} />;

@@ -1,4 +1,4 @@
-import type { Backend, ChosenImport, Loaded, Settings } from "../storage/backend";
+import type { AddedPhoto, Backend, ChosenImport, Loaded, Settings } from "../storage/backend";
 import type { BoardFile } from "../storage/boardFile";
 
 /** Everything that needs no waiting has happened after this. */
@@ -26,6 +26,11 @@ export function fakeBackend(loaded: Loaded = { status: "ready", board: null, not
     startedAtCopies: null as boolean | null,
     copies: [] as BoardFile[],
     copyProblem: null as string | null,
+    /** What the app finds out about a picture file, by its name. Others are pictures. */
+    pictures: {} as Record<string, AddedPhoto>,
+    /** The names of photos that are not in the chosen file, and why none could be stored. */
+    missing: [] as string[],
+    photoProblem: null as string | null,
     async load() {
       return fake.loaded;
     },
@@ -59,8 +64,23 @@ export function fakeBackend(loaded: Loaded = { status: "ready", board: null, not
     },
     async exportBoard(board: BoardFile) {
       if (fake.problem) throw fake.problem;
-      if (fake.exportPath) fake.exported = structuredClone(board);
-      return fake.exportPath;
+      if (!fake.exportPath) return null;
+      fake.exported = structuredClone(board);
+      return { path: fake.exportPath, missing: fake.missing };
+    },
+    async addPhoto(file: Blob): Promise<AddedPhoto> {
+      if (fake.photoProblem) throw fake.photoProblem;
+      const { name } = file as File;
+      const known = fake.pictures[name];
+      return known ?? { status: "ready", file: name, pixelWidth: 400, pixelHeight: 300 };
+    },
+    photoUrl: (file: string, size: string) => `photo:${size}/${file}`,
+    async makePreview() {
+      return null as string | null;
+    },
+    async bringPhotos() {
+      if (fake.photoProblem) throw fake.photoProblem;
+      return fake.missing;
     },
     async chooseImport(olderCopy: boolean) {
       if (fake.problem) throw fake.problem;

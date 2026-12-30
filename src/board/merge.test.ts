@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { connect, createNote, deleteNotes, putNote } from "./board";
+import { connect, createNote, deleteItems, putNote } from "./board";
 import { noteRect, overlaps } from "./geometry";
 import { changeGroup, createGroup, groupFrames } from "./groups";
 import { addBoard, type Merge } from "./merge";
@@ -133,15 +133,15 @@ describe("Recently deleted", () => {
   const file = boardOf([["a", 0, 0], ["b", 300, 0]], [["a", "b"]]);
 
   test("a note that is deleted here comes back with its arrow", () => {
-    const here = deleteNotes(file, ["a"], NOW);
+    const here = deleteItems(file, ["a"], NOW);
     const merge = add(here, file);
     expect(merge.board).toEqual(file);
     expect(merge).toMatchObject({ added: ["a"], present: 1 });
-    expect(add(deleteNotes(file, ["a", "b"], NOW), file).board).toEqual(file);
+    expect(add(deleteItems(file, ["a", "b"], NOW), file).board).toEqual(file);
   });
 
   test("a deleted note with other content stays in the list, and the one of the file comes in", () => {
-    const here = deleteNotes(edit(file, "a", { body: "written later" }), ["a"], NOW);
+    const here = deleteItems(edit(file, "a", { body: "written later" }), ["a"], NOW);
     const merge = add(here, file);
     expectTidy(here, merge);
     expect(merge.board.deleted).toBe(here.deleted);
@@ -150,18 +150,18 @@ describe("Recently deleted", () => {
   });
 
   test("a note on the canvas stays there when it is deleted in the file", () => {
-    const merge = add(file, deleteNotes(file, ["a"], NOW));
+    const merge = add(file, deleteItems(file, ["a"], NOW));
     expect(merge.board).toBe(file);
   });
 
   test("notes that are deleted in the file and unknown here come into the list once", () => {
     const old = boardOf([["b", 300, 0]]);
-    const merge = add(old, deleteNotes(file, ["a"], NOW));
+    const merge = add(old, deleteItems(file, ["a"], NOW));
     expect(merge).toMatchObject({ added: [], present: 1, deleted: 1 });
     expect(merge.board.deleted["a"]).toMatchObject({ arrows: [{ from: "a", to: "b" }] });
-    expect(add(merge.board, deleteNotes(file, ["a"], NOW)).board).toBe(merge.board);
+    expect(add(merge.board, deleteItems(file, ["a"], NOW)).board).toBe(merge.board);
     // Unless their time is over.
-    expect(add(old, deleteNotes(file, ["a"], NOW - 31 * 24 * 60 * 60 * 1000)).board).toBe(old);
+    expect(add(old, deleteItems(file, ["a"], NOW - 31 * 24 * 60 * 60 * 1000)).board).toBe(old);
   });
 });
 
@@ -315,7 +315,7 @@ test("the rules hold for any two boards", () => {
         const kind = random(6);
         if (kind === 0) board = edit(board, id, { body: String(random(3)) });
         if (kind === 1) board = edit(board, id, { title: "", tags: [] });
-        if (kind === 2) board = deleteNotes(board, [id], NOW);
+        if (kind === 2) board = deleteItems(board, [id], NOW);
       }
       return board;
     };

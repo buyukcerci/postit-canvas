@@ -4,6 +4,7 @@
 //! temporary file first, and that file takes the place of the old one in a
 //! single step. Whatever interrupts a save, one complete file is there.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ use serde::Serialize;
 use time::{OffsetDateTime, PrimitiveDateTime, macros::format_description};
 
 use crate::board::{self, BoardFile, Content, FORMAT_VERSION};
+use crate::photos::PhotoName;
 
 const NEWER_FILE: &str = "the notes file was written by a newer version of the app";
 
@@ -22,6 +24,12 @@ const NEWER_FILE: &str = "the notes file was written by a newer version of the a
 const ORDINARY: &str = "board-";
 const BEFORE_IMPORT: &str = "before-import-";
 const KEEP_BEFORE_IMPORT: time::Duration = time::Duration::days(30);
+
+/// How the names of damaged files start that were put aside.
+const DAMAGED: &str = "board-damaged-";
+
+/// The end of the name of a file that is still being written.
+pub const UNFINISHED: &str = ".unfinished";
 
 const BACKUP_EVERY: time::Duration = time::Duration::minutes(2);
 
@@ -224,7 +232,13 @@ impl Storage {
         if let Some(old) = read_file(&path).map_err(describe(&path))? {
             match board::read(&old) {
                 Content::Good(_) => {
-                    if let Err(error) = self.back_up(&old, now) {
+                    // An older app can go on only from a copy in its own format.
+                    let result = if board::is_older(&old) {
+                        self.write_copy(ORDINARY, &old, now)
+                    } else {
+                        self.back_up(&old, now)
+                    };
+                    if let Err(error) = result {
                         backup_problem = Some(describe(&self.backup_dir())(error));
                     }
                 }
@@ -246,13 +260,47 @@ impl Storage {
         let stamp = file_stamp(now);
         let free_name = (0..)
             .map(|count| match count {
-                0 => self.dir.join(format!("board-damaged-{stamp}.json")),
-                _ => self.dir.join(format!("board-damaged-{stamp}-{count}.json")),
+                0 => self.dir.join(format!("{DAMAGED}{stamp}.json")),
+                _ => self.dir.join(format!("{DAMAGED}{stamp}-{count}.json")),
             })
             .find(|path| !path.exists())
             .expect("there is always a next number");
         replace(&self.main_file(), &free_name)?;
         Ok(free_name)
+    }
+
+    /// The photos that the notes file or any older copy needs. Nothing when that is not
+    /// certain, for example because a copy cannot be read. Then no photo may be removed.
+    pub fn used_photos(&self) -> Option<HashSet<PhotoName>> {
+        self.used_photos_at(OffsetDateTime::now_utc())
+    }
+
+    fn used_photos_at(&self, now: OffsetDateTime) -> Option<HashSet<PhotoName>> {
+        let mut used = HashSet::new();
+        let copies = self.backups().ok()?.into_iter().map(|(_, path)| path);
+        for path in copies.chain([self.main_file()]) {
+            match board::read(&read_file(&path).ok()??) {
+                Content::Good(board) => used.extend(board.photo_names()),
+                Content::Newer | Content::Damaged => return None,
+            }
+        }
+        for entry in fs::read_dir(&self.dir).ok()? {
+            let entry = entry.ok()?;
+            let name = entry.file_name();
+            let Some(stamp) = name.to_str().and_then(|name| name.strip_prefix(DAMAGED)) else {
+                continue;
+            };
+            // Somebody may still want to save something from a damaged file. What it says is
+            // not everything that was in it, so for a while all photos stay.
+            let made = stamp.get(..STAMP_LENGTH).and_then(time_of)?;
+            if now - made <= KEEP_BEFORE_IMPORT {
+                return None;
+            }
+            let bytes = read_file(&entry.path()).ok()??;
+            let words = bytes.split(|byte| *byte == b'"');
+            used.extend(words.filter_map(|word| PhotoName::parse(str::from_utf8(word).ok()?)));
+        }
+        Some(used)
     }
 
     /// The older copies of both kinds with the time they were made, oldest first.
@@ -349,23 +397,37 @@ fn read_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
 
 /// Writes a file so that it is either complete or not there at all.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_whole_with(path, |file| file.write_all(bytes))
+}
+
+/// The same for content that is too large for the memory. Without success there is no new file.
+pub fn write_whole_with<T>(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<T>,
+) -> io::Result<T> {
     let mut unfinished = path.as_os_str().to_owned();
-    unfinished.push(".unfinished");
+    unfinished.push(UNFINISHED);
     let unfinished = PathBuf::from(unfinished);
-    let result = File::create(&unfinished)
+    let result = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&unfinished)
         .and_then(|mut file| {
-            file.write_all(bytes)?;
+            let result = write(&mut file)?;
             // Without this a power cut could leave the new name with no content.
-            file.sync_all()
+            file.sync_all()?;
+            Ok(result)
         })
-        .and_then(|()| replace(&unfinished, path));
+        .and_then(|result| replace(&unfinished, path).map(|()| result));
     if result.is_err() {
         let _ = fs::remove_file(&unfinished);
     }
     result
 }
 
-fn replace(from: &Path, to: &Path) -> io::Result<()> {
+pub fn replace(from: &Path, to: &Path) -> io::Result<()> {
     with_patience(|| fs::rename(from, to))?;
     #[cfg(unix)]
     if let Some(dir) = to.parent() {
@@ -375,7 +437,7 @@ fn replace(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Virus scanners and search indexers hold a fresh file for a moment.
-fn with_patience<T>(action: impl Fn() -> io::Result<T>) -> io::Result<T> {
+pub fn with_patience<T>(action: impl Fn() -> io::Result<T>) -> io::Result<T> {
     for wait in [20, 80, 200] {
         match action() {
             Err(error)
@@ -406,6 +468,8 @@ fn describe(path: &Path) -> impl Fn(io::Error) -> String {
     move |error| format!("{}: {error}", path.display())
 }
 
+const STAMP_LENGTH: usize = "2026-12-29T12-00-00-000Z".len();
+
 /// UTC, so that the order of the names is the order in time.
 fn file_stamp(time: OffsetDateTime) -> String {
     time.format(format_description!(
@@ -420,10 +484,14 @@ pub fn copy_time(file_name: &str) -> Option<OffsetDateTime> {
 }
 
 fn time_in_name(file_name: &str, start: &str) -> Option<OffsetDateTime> {
-    let format = format_description!(
-        "[year]-[month]-[day]T[hour]-[minute]-[second]-[subsecond digits:3]Z.json"
-    );
-    PrimitiveDateTime::parse(file_name.strip_prefix(start)?, format)
+    time_of(file_name.strip_prefix(start)?.strip_suffix(".json")?)
+}
+
+/// The other way round than `file_stamp`.
+fn time_of(stamp: &str) -> Option<OffsetDateTime> {
+    let format =
+        format_description!("[year]-[month]-[day]T[hour]-[minute]-[second]-[subsecond digits:3]Z");
+    PrimitiveDateTime::parse(stamp, format)
         .ok()
         .map(PrimitiveDateTime::assume_utc)
 }
@@ -435,7 +503,7 @@ pub fn unix_millis(time: OffsetDateTime) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board::tests::board;
+    use crate::board::tests::{board, board_with};
     use tempfile::TempDir;
     use time::macros::datetime;
 
@@ -635,6 +703,109 @@ mod tests {
             panic!("not restored");
         };
         assert_eq!(restored, Some(found));
+    }
+
+    #[test]
+    fn the_last_file_of_an_older_version_is_kept_even_right_after_another_copy() {
+        let old = include_bytes!("../../src/storage/sample-board-v2.json");
+        let (_dir, storage) = folder_with(2);
+        fs::write(storage.main_file(), old).unwrap();
+        let mut storage = reopened(&storage);
+        storage.load_at(minutes(10));
+        let now = minutes(10) + time::Duration::seconds(5);
+        storage.save_at(&board(&["new"]), now).unwrap();
+        let (made, copy) = storage.backups().unwrap().pop().unwrap();
+        assert_eq!(made, now);
+        assert_eq!(fs::read(copy).unwrap(), old);
+
+        // From then on the copies are as far apart as always.
+        storage
+            .save_at(&board(&["newer"]), now + time::Duration::seconds(5))
+            .unwrap();
+        assert_eq!(storage.backups().unwrap().len(), 2);
+    }
+
+    /// The names of picture files and what the app says is in use.
+    fn names(digits: &str) -> Vec<String> {
+        digits
+            .chars()
+            .map(|digit| format!("{}.jpg", digit.to_string().repeat(64)))
+            .collect()
+    }
+
+    fn used(storage: &Storage, now: OffsetDateTime) -> Option<Vec<String>> {
+        let used = storage.used_photos_at(now)?;
+        let mut used: Vec<_> = used.iter().map(|name| name.as_str().to_string()).collect();
+        used.sort();
+        Some(used)
+    }
+
+    /// The photo 1 is in the notes file, 2 is deleted there, 3 and 4 are only in copies.
+    fn folder_with_photos() -> (TempDir, Storage) {
+        let (dir, mut storage) = folder_with(0);
+        let files = names("1234");
+        storage
+            .save_at(&board_with(&[&files[2]], &[]), minutes(0))
+            .unwrap();
+        storage
+            .save_at(&board_with(&[&files[0]], &[&files[1]]), minutes(10))
+            .unwrap();
+        storage
+            .keep_copy_at(&board_with(&[], &[&files[3]]), minutes(11))
+            .unwrap();
+        (dir, storage)
+    }
+
+    #[test]
+    fn photos_in_the_notes_file_and_in_every_copy_are_in_use() {
+        let (_dir, storage) = folder_with_photos();
+        assert_eq!(used(&storage, minutes(12)), Some(names("1234")));
+        for (_, copy) in storage.backups().unwrap() {
+            fs::remove_file(copy).unwrap();
+        }
+        assert_eq!(used(&storage, minutes(12)), Some(names("12")));
+    }
+
+    #[test]
+    fn as_long_as_something_cannot_be_read_all_photos_are_in_use() {
+        let newer = br#"{"version":99}"#;
+        for content in [&b"{ damaged"[..], newer] {
+            let (_dir, storage) = folder_with_photos();
+            fs::write(storage.main_file(), content).unwrap();
+            assert_eq!(used(&storage, minutes(12)), None);
+            let (_dir, storage) = folder_with_photos();
+            let (_, copy) = storage.backups().unwrap().pop().unwrap();
+            fs::write(copy, content).unwrap();
+            assert_eq!(used(&storage, minutes(12)), None);
+        }
+        let (_dir, storage) = folder_with_photos();
+        fs::remove_file(storage.main_file()).unwrap();
+        assert_eq!(used(&storage, minutes(12)), None, "no notes file");
+        let (_dir, storage) = folder_with_photos();
+        fs::create_dir(
+            storage
+                .backup_dir()
+                .join("board-2026-12-29T12-00-00-000Z.json"),
+        )
+        .ok();
+        fs::remove_dir_all(storage.backup_dir()).unwrap();
+        fs::write(storage.backup_dir(), "no folder").unwrap();
+        assert_eq!(used(&storage, minutes(12)), None, "no list of the copies");
+    }
+
+    #[test]
+    fn a_damaged_file_that_was_put_aside_keeps_all_photos_for_a_month_and_its_own_ones_always() {
+        let (_dir, mut storage) = folder_with_photos();
+        let file = &names("5")[0];
+        fs::write(
+            storage.main_file(),
+            format!(r#"{{"version":3,"file":"{file}","#),
+        )
+        .unwrap();
+        storage.save_at(&board(&["new"]), minutes(20)).unwrap();
+        assert_eq!(used(&storage, minutes(21)), None);
+        let later = minutes(20) + time::Duration::days(31);
+        assert!(used(&storage, later).unwrap().contains(file));
     }
 
     #[test]
