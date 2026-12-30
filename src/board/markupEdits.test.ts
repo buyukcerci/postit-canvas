@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { readBody, readLineStart, readPairs, type Span } from "./markup";
+import { withoutEmpty } from "./emptySigns";
 import {
+  emptySignsAt,
   enterKey,
   formatsAt,
   takeEnterBack,
@@ -167,22 +169,38 @@ test.each([
   ["  - a|\nson", "  - a\n  - |\nson"],
   ["- [x] ışık|", "- [x] ışık\n- [ ] |"],
   ["- a‹b›c", "- a\n- |c"],
-  // It goes past closing signs first, in every line.
-  ["- **süt|**", "- **süt**\n- |"],
+  // At the end of formatted text the next line has the same formats.
+  ["**süt|**", "**süt**\n**|**"],
+  ["*süt|*", "*süt*\n*|*"],
+  ["_süt|_", "_süt_\n_|_"],
+  ["~~süt|~~", "~~süt~~\n~~|~~"],
+  ["***süt|***", "***süt***\n***|***"],
+  ["**_~~süt|~~_**", "**_~~süt~~_**\n**_~~|~~_**"],
+  ["~~*bir **iki|***~~", "~~*bir **iki***~~\n~~***|***~~"],
+  ["- **süt|**", "- **süt**\n- **|**"],
+  ["* **süt|**", "* **süt**\n* **|**"],
+  ["a\n  - [x] *süt|*\nb", "a\n  - [x] *süt*\n  - [ ] *|*\nb"],
+  ["- **süt |**", "- **süt** \n- **|**"],
+  ["**süt|**  ", "**süt**\n**|**  "],
+  ["# a _b|_\nc", "# a _b_\n_|_\nc"],
+  ["**a ‹b›**", "**a** \n**|**"],
+  ["**a‹b**\n**c›**", "**a**\n|"],
+  // Without anything after them the formats end.
+  ["**süt**\n**|**", "**süt**\n\n|"],
+  ["- **süt**\n- ***|***", "- **süt**\n|"],
+  // Where the line goes on behind the closing signs, it goes past them first.
+  ["**süt|** ve", "**süt**\n| ve"],
   ["- [ ] ~~*süt|*~~ al", "- [ ] ~~*süt*~~\n- [ ] | al"],
-  ["- **süt |**", "- **süt** \n- |"],
-  ["**süt|**", "**süt**\n|"],
-  ["# a _b|_\nc", "# a _b_\n|\nc"],
   // Signs with nothing in them go.
   ["- a **|**", "- a \n- |"],
   ["a\n~~*|*~~\nb", "a\n\n|\nb"],
   ["- a\n- **|**\nb", "- a\n|\nb"],
-  ["**a *|***", "**a** \n|"],
-  ["**a ~~|~~**", "**a** \n|"],
-  ["- **a ~~|~~**", "- **a** \n- |"],
+  ["**a *|***", "**a** \n**|**"],
+  ["**a ~~|~~**", "**a** \n**|**"],
+  ["- **a ~~|~~**", "- **a** \n- **|**"],
   // Signs around what cannot be italic are not torn apart either.
   ["*...|*", "*...*\n|"],
-  ["~~*...|*~~", "~~*...*~~\n|"],
+  ["~~*...|*~~", "~~*...*~~\n~~|~~"],
   ["*.jpg;|*.png", null],
   // In the middle of formatted text both lines have the formats.
   ["**a|b**", "**a**\n**|b**"],
@@ -221,7 +239,7 @@ test.each([
   // The selection goes first.
   ["**a‹b›c**", "**a**\n**|c**"],
   ["**a‹b› c** d", "**a**\n **|c** d"],
-  ["**a‹b›**", "**a**\n|"],
+  ["**a‹b›**", "**a**\n**|**"],
   ["**‹ab›**", "\n|"],
   ["**a‹b**\nc\n*d›e*", "**a**\n*|e*"],
   ["**a‹b** c› d", "**a**\n| d"],
@@ -244,7 +262,7 @@ test.each([
   ["**a|b", null],
   ["en*boy|en*yükseklik", null],
   ["2 * 3 |* 4", null],
-  ["**a *b* |**", "**a *b*** \n|"],
+  ["**a *b* |**", "**a *b*** \n**|**"],
   // A line that separates is no item.
   ["- - -|", null],
   ["* * *|", null],
@@ -302,6 +320,12 @@ test("Ctrl+I, any text and Ctrl+I never leave more stars than the first press wr
   }
 });
 
+/** Signs with nothing in them wait for the next letter, and are not in the note until then. */
+const shownText = (now: Field) => {
+  const signs = now.start === now.end && emptySignsAt(now);
+  return signs ? withoutEmpty(now.text, [signs]) : now.text;
+};
+
 test("Enter changes only signs, spaces and line breaks, and adds only the signs of what goes on", () => {
   const next = numbers(5);
   const parts = ["a", "şu", " ", " ", "*", "**", "***", "~~", "_", ".", '"', "(", ")", "😀"];
@@ -320,7 +344,7 @@ test("Enter changes only signs, spaces and line breaks, and adds only the signs 
     const edit = enterKey(text);
     // "* " makes a list too, but this one counts signs.
     if (!edit || /^\s*\* /.test(text.text)) continue;
-    const after = apply(text, edit).text;
+    const after = shownText(apply(text, edit));
     // The next item starts like the one before.
     const lines = after.split("\n");
     const isItem = start.startsWith("-") && lines.length === 2 && lines[1]!.startsWith(start);
@@ -406,7 +430,7 @@ test("Enter anywhere in formatted text leaves every letter as it looked", () => 
       const left = apply(chosen, enterKey(chosen));
       if (left !== chosen && from !== to) {
         const story = `${show(chosen)} -> ${show(left)}`;
-        const [was, is] = [lookOutside(chosen), lookOutside(left)];
+        const [was, is] = [lookOutside(chosen), lookOutside({ ...left, text: shownText(left) })];
         expect(is.length, story).toBe(was.length);
         is.forEach((char, at) => {
           const isFine = char === was[at] || (!/^[\p{L}\p{N}\ud800-\udfff]/u.test(char) && char === was[at]!.replace("i", ""));
@@ -421,7 +445,7 @@ test("Enter anywhere in formatted text leaves every letter as it looked", () => 
     if (/^(- )?\s*\* /m.test(`${text}\n${after.text}`)) continue;
     // Signs with nothing in them go, and others may find a partner then.
     if (after.text.replace(/[^*_~]/g, "").length < text.replace(/[^*_~]/g, "").length) continue;
-    const [was, is] = [look(text), look(after.text)];
+    const [was, is] = [look(text), look(shownText(after))];
     if (formatsAt(before).some((format) => format !== "list")) split++;
     const story = `${show(before)} -> ${show(after)}`;
     expect(is.length, story).toBe(was.length);

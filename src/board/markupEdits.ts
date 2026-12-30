@@ -1,3 +1,4 @@
+import type { SignPair } from "./emptySigns";
 import {
   charAfter,
   charBefore,
@@ -252,6 +253,29 @@ function isEmpty({ text }: Part, { start, end }: Pair): boolean {
 function shifted(edit: Edit, by: number): Edit {
   const { from, to, insert, start, end } = edit;
   return { from: from + by, to: to + by, insert, start: start + by, end: end + by };
+}
+
+/** The signs of all formats in the lines that the selection is in. */
+export function pairsIn(field: Field): SignPair[] {
+  return linesOf(field).flatMap(({ at, text, start }) => {
+    const by = at + (start?.length ?? 0);
+    return readPairs(text.slice(start?.length ?? 0)).map((pair) => ({
+      open: { from: by + pair.from, to: by + pair.start },
+      close: { from: by + pair.end, to: by + pair.to },
+    }));
+  });
+}
+
+/** The signs around the cursor that have nothing in them but other signs. */
+export function emptySignsAt(field: Field): SignPair | null {
+  const cursor = partAtCursor(field);
+  const pair = pairsOfNextLetter(cursor).find((pair) => isEmpty(cursor, pair));
+  if (!pair) return null;
+  const middle = cursor.at + cursor.from;
+  return {
+    open: { from: cursor.at + pair.from, to: middle },
+    close: { from: middle, to: cursor.at + pair.to },
+  };
 }
 
 /** Emoji count as letters here. Some are made of several, with a joiner between them. */
@@ -547,9 +571,9 @@ interface Broken {
 }
 
 /**
- * What Enter does in a list: the next item, or the end of the list in an empty item. In
- * every line it goes past closing signs first, and in the middle of formatted text both
- * lines have the formats. Null when it does only what it always does.
+ * What Enter does in a list: the next item, or the end of the list in an empty item. In the
+ * middle and at the end of formatted text both lines have the formats, and where nothing was
+ * written yet the formats end. Null when it does only what it always does.
  */
 export function enterKey(field: Field): Edit | null {
   const broken = breakLine(field);
@@ -583,7 +607,7 @@ export function takeEnterBack(
 }
 
 /** The edit that makes one text out of another. All of it is one step, for Ctrl+Z. */
-function toText(text: string, { text: next, start, end }: Field): Edit {
+export function toText(text: string, { text: next, start, end }: Field): Edit {
   const most = Math.min(text.length, next.length);
   let from = 0;
   while (from < most && text[from] === next[from]) from++;
@@ -600,15 +624,15 @@ function breakLine(field: Field): Broken | null {
   if (start < at + (line.start?.length ?? 0)) return start === end ? null : breakAt(field, "");
   const item = line.start?.kind === "heading" ? null : line.start;
   const next = item ? `${item.indent}${item.sign} ${item.kind === "check" ? "[ ] " : ""}` : "";
-  if (start !== end) return breakAt(field, next);
+  if (start !== end) {
+    const rest = { text: text.slice(0, start) + text.slice(end), start, end: start };
+    const past = cutsPair(field) ? null : goPast(rest);
+    return (past && goOn(past, past.passed, next)) ?? breakAt(field, next);
+  }
 
   const cursor = partAtCursor(field);
-  const out = wayOut(cursor);
-  if (out) {
-    const { from, to, insert, end: place } = shifted(out, cursor.at);
-    const past = { text: text.slice(0, from) + insert + text.slice(to), start: place, end: place };
-    return breakAt(past, next) ?? plainBreak(past, next);
-  }
+  const past = goPast(field);
+  if (past) return goOn(past, past.passed, next) ?? breakAt(past, next) ?? plainBreak(past, next);
   const empty = pairsOfNextLetter(cursor).find((pair) => isEmpty(cursor, pair));
   if (empty) {
     const place = cursor.at + empty.from;
@@ -619,6 +643,35 @@ function breakLine(field: Field): Broken | null {
     return { text: text.slice(0, at) + text.slice(at + line.text.length), cursor: at };
   }
   return breakAt(field, next);
+}
+
+/** Whether the selection has a part of one sign of a pair and not of the other one, or goes over several lines. */
+function cutsPair(field: Field): boolean {
+  const { at, text, pairs } = partAtCursor(field);
+  const [from, to] = [field.start - at, field.end - at];
+  const meets = (start: number, end: number) => from < end && start < to;
+  return to > text.length || pairs.some((pair) => meets(pair.from, pair.start) !== meets(pair.end, pair.to));
+}
+
+/** The text with the cursor behind the closing signs that follow it, if there are any, and how many those are. */
+function goPast(field: Field): (Field & { passed: number }) | null {
+  const cursor = partAtCursor(field);
+  const out = wayOut(cursor);
+  if (!out) return null;
+  const { from, to, insert, end } = shifted(out, cursor.at);
+  return { text: field.text.slice(0, from) + insert + field.text.slice(to), start: end, end, passed: to - field.start };
+}
+
+/** Starts the formats that end right before the cursor again on the next line, unless this line goes on. */
+function goOn(field: Field, passed: number, next: string): Broken | null {
+  const { text, pairs, from: cursor } = partAtCursor(field);
+  if (text.slice(cursor).trim()) return null;
+  const end = text.slice(0, cursor).trimEnd().length;
+  const ended = pairs.filter(({ to, end: from }) => to <= end && from >= end - passed);
+  if (ended.length === 0) return null;
+  const signs = ended.map((pair) => text.slice(pair.from, pair.start));
+  const before = `${field.text.slice(0, field.start)}\n${next}${signs.join("")}`;
+  return { text: before + signs.toReversed().join("") + field.text.slice(field.start), cursor: before.length };
 }
 
 function plainBreak({ text, start, end }: Field, next: string): Broken {

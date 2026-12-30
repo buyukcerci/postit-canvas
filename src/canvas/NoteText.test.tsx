@@ -147,6 +147,112 @@ test.each([
   expect(textOf(id)).toBe(body.slice(0, cursor - 1) + body.slice(cursor));
 });
 
+const openText = (id: string) => {
+  act(() => startEditing(id, "body"));
+  return screen.getByLabelText<HTMLTextAreaElement>("Text");
+};
+
+test("bold goes on after Enter, and a second Enter ends it", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  const id = showNote("");
+  const text = openText(id);
+  await user.keyboard("{Control>}b{/Control}first line{Enter}second line{Enter}");
+  expect(text.value).toBe("**first line**\n**second line**\n****");
+  expect(textOf(id)).toBe("**first line**\n**second line**\n");
+  await user.keyboard("{Enter}plain");
+  expect(textOf(id)).toBe("**first line**\n**second line**\n\nplain");
+  await user.keyboard("{Escape}");
+  expect([...bodyOf(id).querySelectorAll("strong")].map((strong) => strong.textContent)).toEqual(["first line", "second line"]);
+});
+
+test.each([
+  ["Enter", "{Control>}b{/Control}süt{Enter}", "a **süt**\n", "a **süt**\n****"],
+  ["Enter in a list", "{Enter}- {Control>}b{/Control}süt{Enter}", "a \n- **süt**\n- ", "a \n- **süt**\n- ****"],
+  ["Ctrl+B", "{Control>}b{/Control}", "a ", "a ****"],
+  ["two formats", "{Control>}b{/Control}{Control>}i{/Control}", "a ", "a ******"],
+  ["two formats, and one of them ended", "{Control>}bib{/Control}", "a ", "a **"],
+  ["Ctrl+B and a text that is deleted again", "{Control>}b{/Control}x{Backspace}", "a ", "a ****"],
+  ["Ctrl+B and Backspace", "{Control>}b{/Control}{Backspace}", "a ", "a "],
+  ["a split and Delete", "{Control>}b{/Control}xy{ArrowLeft}{Enter}{Delete}", "a **x**\n", "a **x**\n****"],
+  ["a split and Backspace in the first line", "{Control>}b{/Control}xy{ArrowLeft}{Enter}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{Backspace}", "a \n**y**", "a ****\n**y**"],
+  ["typed signs around a letter that is deleted", "**x**{ArrowLeft}{ArrowLeft}{Backspace}", "a ", "a ****"],
+  ["Ctrl+B and Backspace after Enter", "{Control>}b{/Control}{Enter}{Backspace}", "a ", "a ****"],
+  ["stars that were typed", "****", "a ****", "a ****"],
+  ["bold around stars that were typed", "{Control>}b{/Control}*", "a *****", "a *****"],
+  ["italic in signs that were typed", "****{ArrowLeft}{ArrowLeft}{Control>}i{/Control}", "a ****", "a ******"],
+])("no empty signs from %s stay in the note", async (_, keys, body, shown) => {
+  const user = userEvent.setup();
+  render(<App />);
+  const id = showNote("a ");
+  const text = openText(id);
+  await user.keyboard(keys);
+  expect(text.value).toBe(shown);
+  expect(textOf(id)).toBe(body);
+  await user.keyboard("{Escape}");
+  expect(textOf(id)).toBe(body);
+  expect(openText(id).value).toBe(body);
+});
+
+test.each([
+  ["a word", "a **bold** b", 4, 8, "a  b"],
+  ["all of the text", "***bold***", 3, 7, ""],
+  ["an item", "- ~~bold~~", 4, 8, "- "],
+])("the signs of %s that was formatted earlier go with it", async (_, body, from, to, rest) => {
+  const user = userEvent.setup();
+  render(<App />);
+  const id = showNote(body);
+  const text = openText(id);
+  text.setSelectionRange(from, to);
+  await user.keyboard("{Delete}");
+  expect(textOf(id)).toBe(rest);
+  await user.keyboard("new");
+  expect(textOf(id)).toBe(body.replace("bold", "new"));
+});
+
+test.each([
+  ["Backspace", "{Control>}b{/Control}{Backspace}x", "a x"],
+  ["Delete", "{Control>}b{/Control}{Delete}x", "a x"],
+  ["Backspace after a letter", "{Control>}b{/Control}y{Backspace}{Backspace}x", "a x"],
+  ["Backspace after a space", "{Control>}b{/Control} {Backspace}x", "a **x**"],
+  ["Backspace in italic", "{Control>}i{/Control}{Backspace}x", "a x"],
+  ["Backspace in two formats", "{Control>}bi{/Control}{Backspace}x", "a x"],
+  ["Backspace in italic between typed signs", "****{ArrowLeft}{ArrowLeft}{Control>}i{/Control}{Backspace}x", "a **x**"],
+  ["Backspace between typed signs", "****{ArrowLeft}{ArrowLeft}{Backspace}x", "a *x**"],
+])("after %s between empty signs none is left alone", async (_, keys, body) => {
+  const user = userEvent.setup();
+  render(<App />);
+  const id = showNote("a ");
+  const text = openText(id);
+  await user.keyboard(keys);
+  expect(text.value).toBe(body);
+  expect(textOf(id)).toBe(body);
+});
+
+test("empty signs are no step for Ctrl+Z on the canvas", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  const id = showNote("a ");
+  const { past, board } = useApp.getState();
+  openText(id);
+  await user.keyboard("{Control>}b{/Control}{Escape}");
+  expect(useApp.getState().past).toBe(past);
+  expect(useApp.getState().board).toBe(board);
+});
+
+test("a text that changes elsewhere is shown in the open note", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  const id = showNote("a ");
+  const text = openText(id);
+  await user.keyboard("{Control>}b{/Control}");
+  act(() => writeNote(id, { body: "b ****" }));
+  expect(text.value).toBe("b ****");
+  text.setSelectionRange(6, 6);
+  await user.keyboard("!");
+  expect(textOf(id)).toBe("b ****!");
+});
+
 test.each([
   "- ",
   "- a\n- ",

@@ -1,11 +1,23 @@
 import { useSyncExternalStore, type KeyboardEvent } from "react";
 import {
+  findEmpty,
+  findReplacement,
+  movePairs,
+  withoutEmpty,
+  type SignPair,
+  type Stretch,
+} from "../board/emptySigns";
+import {
+  emptySignsAt,
   enterKey,
   formatsAt,
+  pairsIn,
   takeEnterBack,
   toggleFormat,
+  toText,
   type Edit,
   type Entered,
+  type Field,
   type Format,
 } from "../board/markupEdits";
 import { searchKey } from "../board/text";
@@ -21,6 +33,113 @@ const toField = ({ value, selectionStart, selectionEnd }: HTMLTextAreaElement) =
   start: selectionStart,
   end: selectionEnd,
 });
+
+/** A text field with the signs of formats in it, which are not in the note while they are empty. */
+interface Writing {
+  text: string;
+  pairs: SignPair[];
+  /** The pairs in earlier texts, also in those without any, for Ctrl+Z and Ctrl+Y. */
+  known: Map<string, SignPair[]>;
+}
+
+const writings = new WeakMap<HTMLTextAreaElement, Writing>();
+/** So many characters of earlier texts are remembered. */
+const MAX_REMEMBERED = 1_000_000;
+
+/** How many of the texts, the latest first, are to be remembered. The last one always is. */
+function countLatest(texts: string[]): number {
+  let size = 0;
+  const first = texts.findLastIndex((text) => (size += text.length) > MAX_REMEMBERED);
+  return Math.max(1, texts.length - 1 - first);
+}
+
+/** What is known of the field while it has this text. */
+function writingIn(field: HTMLTextAreaElement, text: string): Writing {
+  const writing = writings.get(field);
+  return writing?.text === text ? writing : { text, pairs: [], known: writing?.known ?? new Map() };
+}
+
+function keepWriting(field: HTMLTextAreaElement, before: Writing, text: string, pairs: SignPair[]): void {
+  const { known } = before;
+  if (!known.has(before.text)) known.set(before.text, before.pairs);
+  // The same text can have other pairs than the last time. It is the latest one now.
+  known.delete(text);
+  known.set(text, pairs);
+  const texts = [...known.keys()];
+  for (const old of texts.slice(0, -countLatest(texts))) known.delete(old);
+  writings.set(field, { text, pairs, known });
+}
+
+/** The text for the note after the field has changed. `before` is what the field had before. */
+export function textForNote(field: HTMLTextAreaElement, before: string, isHistory: boolean): string {
+  const { value, selectionEnd } = field;
+  // What the app itself has changed is known already.
+  if (writings.get(field)?.text !== value) {
+    const writing = writingIn(field, before);
+    const replaced = findReplacement(before, value, selectionEnd);
+    // Formats in the line are remembered now, because this may delete the text in them.
+    const pairs = [...writing.pairs, ...pairsIn({ text: before, start: replaced.from, end: replaced.to })];
+    const unique = new Map(pairs.map((pair) => [JSON.stringify(pair), pair]));
+    const known = isHistory ? writing.known.get(value) : undefined;
+    keepWriting(field, writing, value, known ?? movePairs([...unique.values()], replaced));
+  }
+  return withoutEmpty(value, writings.get(field)!.pairs);
+}
+
+/** Makes the field what a key of the app makes of it. */
+function change(field: HTMLTextAreaElement, after: Field, pairs: SignPair[]): void {
+  if (after.text !== field.value) keepWriting(field, writingIn(field, field.value), after.text, pairs);
+  type(field, toText(field.value, after));
+}
+
+function apply({ text }: Field, { from, to, insert, start, end }: Edit): Field {
+  return { text: text.slice(0, from) + insert + text.slice(to), start, end };
+}
+
+/** The signs right around the cursor, with this many characters on each side. */
+function pairAt(cursor: number, size: number): SignPair {
+  return { open: { from: cursor - size, to: cursor }, close: { from: cursor, to: cursor + size } };
+}
+
+/** The largest empty pair with the cursor in its middle. */
+function emptyAtCursor({ text, start, end }: Field, pairs: SignPair[]): Stretch | undefined {
+  return findEmpty(text, pairs).findLast(({ from, to }) => start === end && from + to === 2 * start);
+}
+
+/** The field without the empty pairs, but for those at the cursor if they are to be kept. */
+function tidy(field: HTMLTextAreaElement, keep: boolean): { now: Field; pairs: SignPair[] } {
+  let now: Field = toField(field);
+  let { pairs } = writingIn(field, now.text);
+  for (;;) {
+    const kept = keep && emptyAtCursor(now, pairs);
+    const other = findEmpty(now.text, pairs).findLast(({ from, to }) => !kept || to <= kept.from || from >= kept.to);
+    if (!other) return { now, pairs };
+    const { from, to } = other;
+    const move = (place: number) => (place <= from ? place : Math.max(from, place - (to - from)));
+    now = { text: now.text.slice(0, from) + now.text.slice(to), start: move(now.start), end: move(now.end) };
+    pairs = movePairs(pairs, { from, to, length: 0 });
+  }
+}
+
+/** What a format key does. Beside empty signs it would only add more of them. */
+function pressFormat(field: HTMLTextAreaElement, name: Format): boolean {
+  const { now, pairs } = tidy(field, true);
+  const edit = toggleFormat(now, name);
+  if (!edit) return false;
+  const { from, to, insert } = edit;
+  const after = apply(now, edit);
+  const moved = movePairs(pairs, { from, to, length: insert.length });
+  const old = emptyAtCursor(now, pairs);
+  if (old) {
+    const isInside = from >= old.from && to <= old.to;
+    const added = isInside ? after.text.length - now.text.length : 0;
+    moved.push(pairAt(after.start, (old.to - old.from + added) / 2));
+  } else if (from === to && after.start === after.end && 2 * (after.start - from) === insert.length) {
+    moved.push(pairAt(after.start, insert.length / 2));
+  }
+  change(field, after, moved);
+  return true;
+}
 
 /**
  * Changes the text like typing does, so that the field takes it back with
@@ -82,34 +201,62 @@ for (const event of ["compositionend", "focusout"]) {
 export function format(name: Format): void {
   const field = activeField();
   if (!field || isComposing) return;
-  const edit = toggleFormat(toField(field), name);
-  if (!edit) return;
   const { scrollTop } = field;
-  type(field, edit);
+  if (!pressFormat(field, name)) return;
   field.scrollTop = scrollTop;
 }
 
 /** What the last Enters did in a text, for a Backspace right after them. */
 const enteredIn = new WeakMap<HTMLTextAreaElement, Entered[]>();
-const MAX_ENTERED = 50;
 
 function pressEnter(field: HTMLTextAreaElement): boolean {
   const before = toField(field);
-  const edit = enterKey(before);
-  if (!edit) return false;
-  type(field, edit);
-  const entered = [...(enteredIn.get(field) ?? []), { before, after: toField(field) }];
-  enteredIn.set(field, entered.slice(-MAX_ENTERED));
+  // Between signs that no letter could be formatted with, Enter would leave one in each line.
+  const { now, pairs } = tidy(field, emptySignsAt(before) !== null);
+  const edit = enterKey(now);
+  if (!edit && now.text === before.text) return false;
+  const { start, end } = now;
+  const after = apply(now, edit ?? { from: start, to: end, insert: "\n", start: start + 1, end: start + 1 });
+  // Of two lines that are the same, the cursor is in the new one.
+  const moved = movePairs(pairs, findReplacement(now.text, after.text, after.start));
+  const put = emptySignsAt(after);
+  change(field, after, put ? [...moved, put] : moved);
+  const entered = [...(enteredIn.get(field) ?? []), { before, after }];
+  enteredIn.set(field, entered.slice(-countLatest(entered.map((one) => one.before.text + one.after.text))));
   return true;
 }
 
 function pressBackspace(field: HTMLTextAreaElement): boolean {
   const back = takeEnterBack(toField(field), enteredIn.get(field) ?? []);
-  if (!back) return false;
-  type(field, back.edit);
+  if (!back) return deleteEmpty(field);
+  deleteWith(field, apply(toField(field), back.edit));
   enteredIn.set(field, back.entered);
   return true;
 }
+
+/** With one of two signs deleted, the other one would be shown. So all around the cursor go at once. */
+function deleteEmpty(field: HTMLTextAreaElement): boolean {
+  const now = toField(field);
+  const empty = emptyAtCursor(now, writingIn(field, now.text).pairs);
+  if (!empty) return false;
+  const { from, to } = empty;
+  deleteWith(field, { text: now.text.slice(0, from) + now.text.slice(to), start: from, end: from });
+  return true;
+}
+
+/** Deleting can lead back to an earlier text, with the pairs that it had. */
+function deleteWith(field: HTMLTextAreaElement, after: Field): void {
+  const { value } = field;
+  const { pairs, known } = writingIn(field, value);
+  const moved = movePairs(pairs, findReplacement(value, after.text, after.start));
+  change(field, after, known.get(after.text) ?? moved);
+}
+
+const textKeys: Record<string, (field: HTMLTextAreaElement) => boolean> = {
+  Enter: pressEnter,
+  Backspace: pressBackspace,
+  Delete: deleteEmpty,
+};
 
 /** The keys that do something else in the text of a note than in other fields. */
 export function onTextKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
@@ -120,9 +267,7 @@ export function onTextKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
     if (!name) return;
     event.preventDefault();
     format(name);
-  } else if (event.key === "Enter" || event.key === "Backspace") {
-    const press = event.key === "Enter" ? pressEnter : pressBackspace;
-    if (!press(event.currentTarget)) return;
+  } else if (textKeys[event.key]?.(event.currentTarget)) {
     event.preventDefault();
     showCursor(event.currentTarget);
   }

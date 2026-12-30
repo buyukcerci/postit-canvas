@@ -1,12 +1,26 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { addTags } from "../board/text";
 import type { Note } from "../board/types";
 import { stopEditing, useApp, writeNote, type EditField } from "../state/store";
-import { fieldIsGone, onTextKeyDown } from "./textField";
+import { fieldIsGone, onTextKeyDown, textForNote } from "./textField";
 
-/** The note while it is being written. Every keystroke goes straight to the board, so there is nothing to lose. */
+/**
+ * The note while it is being written. Every keystroke goes straight to the board, so there is
+ * nothing to lose. Only signs with nothing in them yet, as after Ctrl+B, stay in the field.
+ */
 export function NoteEditor({ note, field }: { note: Note; field: EditField }) {
   const root = useRef<HTMLElement>(null);
+  const body = useApp((state) => state.board.notes[note.id]?.body ?? note.body);
+  const [draft, setDraft] = useState({ text: body, body });
+  // The note can also change from elsewhere, for example with the undo button.
+  const text = draft.body === body ? draft.text : body;
+
+  const onBodyChange = ({ currentTarget: field, nativeEvent }: ChangeEvent<HTMLTextAreaElement>) => {
+    const isHistory = nativeEvent instanceof InputEvent && nativeEvent.inputType.startsWith("history");
+    const body = textForNote(field, text, isHistory);
+    setDraft({ text: field.value, body });
+    writeNote(note.id, { body });
+  };
 
   useEffect(() => {
     const input = root.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
@@ -50,8 +64,8 @@ export function NoteEditor({ note, field }: { note: Note; field: EditField }) {
         data-field="body"
         aria-label="Text"
         placeholder="Write something…"
-        value={note.body}
-        onChange={(event) => writeNote(note.id, { body: event.target.value })}
+        value={text}
+        onChange={onBodyChange}
         onKeyDown={onTextKeyDown}
       />
       <TagInput note={note} />

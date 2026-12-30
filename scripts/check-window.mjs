@@ -279,6 +279,177 @@ check("Enter in the middle of formatted text keeps both lines formatted, and one
   assert.deepEqual(await page.locator(".note li em").allInnerTexts(), ["iki", "üç"]);
 });
 
+check("bold goes on after Enter, a second Enter ends it, and no empty signs stay in the note", async ({ open, dataDir }) => {
+  const { page } = await open();
+  await page.mouse.dblclick(500, 300);
+  await page.keyboard.type("Plan");
+  const text = page.getByLabel("Text", { exact: true });
+  const value = () => text.inputValue();
+  await text.click();
+  await page.keyboard.press("Control+b");
+  await page.keyboard.type("first line");
+  await page.keyboard.press("Enter");
+  assert.equal(await value(), "**first line**\n****");
+  await page.keyboard.press("Backspace");
+  assert.equal(await value(), "**first line**");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("second line");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("plain");
+  assert.equal(await value(), "**first line**\n**second line**\n\nplain");
+
+  // Written first and made bold then.
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("first line");
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Control+b");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("second line");
+  assert.equal(await value(), "**first line**\n**second line**");
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await page.locator(".note strong").allInnerTexts(), ["first line", "second line"]);
+
+  // Empty signs come and go with Ctrl+Z and Ctrl+Y, and are gone when the note is closed.
+  await page.keyboard.press("Enter");
+  await text.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("a ");
+  await page.keyboard.press("Control+b");
+  assert.equal(await value(), "a ****");
+  await page.keyboard.press("Control+z");
+  assert.equal(await value(), "a ");
+  await page.keyboard.press("Control+y");
+  assert.equal(await value(), "a ****");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".note-body").innerText(), "a ");
+  await page.waitForFunction(() => !document.querySelector("textarea"));
+  await page.waitForTimeout(1500);
+  const saved = JSON.parse(readFileSync(join(dataDir, "board.json"), "utf8"));
+  assert.equal(saved.notes[0].body, "a ");
+  // On the canvas Ctrl+Z goes on with the last real change.
+  await page.keyboard.press("Control+z");
+  assert.equal(await page.getByText("****").count(), 0);
+  await page.keyboard.press("Control+y");
+  assert.equal(await page.locator(".note-body").innerText(), "a ");
+
+  // Held down, Backspace gets to the start.
+  await page.keyboard.press("Enter");
+  await text.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("- ");
+  await page.keyboard.press("Control+b");
+  await page.keyboard.type("süt");
+  await page.keyboard.press("Enter");
+  assert.equal(await value(), "- **süt**\n- ****");
+  await page.keyboard.press("Enter");
+  assert.equal(await value(), "- **süt**\n");
+  for (let press = 0; press < 16; press++) await page.keyboard.press("Backspace");
+  assert.equal(await text.evaluate((field) => field.selectionStart), 0);
+});
+
+check("no signs are left when formatted text is deleted, and Backspace takes both empty signs", async ({ open }) => {
+  const { page } = await open();
+  await page.mouse.dblclick(500, 300);
+  await page.keyboard.type("Plan");
+  const text = page.getByLabel("Text", { exact: true });
+  const state = () => text.evaluate((field) => [field.value, field.selectionStart, field.selectionEnd]);
+  /** What the note shows. Then it is open again. */
+  const expectNote = async (body) => {
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".note-body").evaluate((node) => node.textContent), body);
+    await page.keyboard.press("Enter");
+    await text.click();
+    await page.keyboard.press("Control+a");
+  };
+  await text.click();
+  // One of two bold letters that Enter has put in two lines.
+  await page.keyboard.press("Control+b");
+  await page.keyboard.type("ab");
+  for (const key of ["ArrowLeft", "Enter", "Delete"]) await page.keyboard.press(key);
+  assert.equal((await state())[0], "**a**\n****");
+  await expectNote("a\n");
+
+  // Both signs go with one Backspace, and come back with one Ctrl+Z.
+  await page.keyboard.type("a ");
+  await page.keyboard.press("Control+b");
+  await page.keyboard.press("Control+i");
+  await page.keyboard.press("Backspace");
+  assert.deepEqual(await state(), ["a ", 2, 2]);
+  await page.keyboard.press("Control+z");
+  assert.equal((await state())[0], "a ******");
+  await page.keyboard.press("Control+y");
+  await page.keyboard.type("x");
+  assert.equal((await state())[0], "a x");
+  await expectNote("a x");
+
+  // Words that were made bold earlier, deleted one by one and all at once.
+  for (const remove of [["Control+Backspace", "Control+Backspace"], ["Control+Shift+ArrowLeft", "Control+Shift+ArrowLeft", "Delete"]]) {
+    await page.keyboard.type("one two");
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Control+b");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".note strong").innerText(), "one two");
+    await page.keyboard.press("Enter");
+    await text.click();
+    await text.evaluate((field) => field.setSelectionRange(9, 9));
+    for (const key of remove) await page.keyboard.press(key);
+    assert.equal((await state())[0], "****");
+    await expectNote("");
+  }
+
+  // A sign whose partner was replaced stays, and with the new one it is bold again.
+  await page.keyboard.type("**bold**");
+  await text.evaluate((field) => field.setSelectionRange(2, 2));
+  await page.keyboard.press("Shift+End");
+  await page.keyboard.type("new**");
+  assert.equal((await state())[0], "**new**");
+  await expectNote("new");
+});
+
+check("a deleted note comes back in its group when the rest of it was moved without the header", async ({ open, dataDir }) => {
+  const item = (id, x, y, groupId = "g") => ({ id, x, y, title: id, tags: [], body: "", groupId, createdAt: 1, updatedAt: 1 });
+  const board = {
+    ...{ version: 3, deleted: [], arrows: [], photos: [], deletedPhotos: [] },
+    notes: [item("One", 0, 0), item("Two", 264, 0), item("Three", 0, 224)],
+    groups: [{ id: "g", name: "Trip", collapsed: false }],
+  };
+  writeFileSync(join(dataDir, "board.json"), JSON.stringify(board));
+  const { page } = await open();
+  const boxOf = (title) => note(page, title).boundingBox();
+  const middleOf = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 });
+  const [one, two, three] = [await boxOf("One"), await boxOf("Two"), await boxOf("Three")];
+  /** The canvas may go to the restored note, so its place counts from the note that has always been there. */
+  const expectBeside = async (title, before) => {
+    const [now, beside] = [await boxOf(title), await boxOf("One")];
+    const [x, y] = [now.x - beside.x - before.x + one.x, now.y - beside.y - before.y + one.y];
+    assert.ok(Math.abs(x) < 3 && Math.abs(y) < 3, `${title} is ${x} and ${y} away from its place`);
+  };
+  const remove = async (title) => {
+    await note(page, title).click();
+    await page.keyboard.press("Delete");
+  };
+  const restore = async (title) => {
+    await page.getByRole("button", { name: `Restore ${title}` }).click();
+    await note(page, title).waitFor();
+  };
+  await remove("Three");
+  await page.keyboard.press("Control+a");
+  const start = middleOf(one);
+  await drag(page, start, { x: start.x + 120, y: start.y + 90 });
+  await remove("Two");
+  // Now there is only one note left.
+  await page.mouse.click(one.x + 120 + 20, one.y + 90 + 10);
+  await page.keyboard.press("ArrowRight");
+  assert.ok((await boxOf("One")).x - one.x > 120);
+  await page.getByText("Recently deleted").click();
+  await restore("Two");
+  await expectBeside("Two", two);
+  await restore("Three");
+  await expectBeside("Three", three);
+});
+
 check("Backspace right after Enter takes back all of it, and one Ctrl+Z takes that back", async ({ open }) => {
   const { page } = await open();
   await page.mouse.dblclick(500, 300);
