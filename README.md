@@ -18,6 +18,7 @@ Built with [Tauri 2](https://tauri.app), React and [React Flow](https://reactflo
 | `npm test` | Runs every automated test once: type check, interface tests, Rust tests |
 | `npm run check:window` | Windows only: runs the real app out of sight with an empty, temporary notes folder and clicks through it. With `-- --visible` it opens on the screen and a click on the tray icon is checked too |
 | `npm run measure` | Windows only: measures the time between frames with 1,000 notes in the release app, in a visible window |
+| `node scripts/measure-photos.mjs` | Windows only, after `npm run tauri build -- --no-bundle`: measures the release app out of sight with 500 photos of 12 megapixels. For a few minutes it needs about 2 GB on the disk |
 | `npm run tauri build` | Builds the release app and its installer, on Windows in `src-tauri/target/release/bundle/nsis` |
 
 ## Formatted text
@@ -39,25 +40,42 @@ Click the box of a checklist item to tick or untick it. The note does not have t
 
 The signs are visible while you write, and the note shows the finished look afterwards. Everything else, such as links, HTML and numbered lines, is shown as it was typed. The notes file holds the text with its signs, so nothing changes in it. Titles and tags are plain text.
 
+## Photos
+
+Drop pictures from the Explorer on the canvas, paste a copied one with Ctrl+V, or choose files with the button beside "New note". JPG, PNG, WebP and GIF work, up to 100 MB each. What a file is, its content decides and not its name.
+
+- A photo shows all of the picture. Pull its lower right corner to change the size. A double-click on the picture shows it large in full quality, and Esc or a click closes it.
+- Double-click the lower border to write a title. The search finds photos by their titles.
+- Drop a photo on a note and it sticks there: it is moved, grouped, deleted and put back together with the note. Drag it off to free it again.
+- Photos can be in groups and have arrows, like notes.
+
+The app keeps a copy of each picture just as it is, so the original file can be moved or deleted. That includes what the camera has written in it, such as the date and often the place where it was taken. This is also in every export, so think of it before you give an export to somebody.
+
 ## Where the notes are
 
-Everything is in one file, `board.json`, in the app's data folder. On Windows that is `%APPDATA%\app.postitcanvas.desktop`. The app saves by itself, shortly after every change.
+The app keeps everything in its data folder. On Windows that is `%APPDATA%\app.postitcanvas.desktop`. It saves by itself, shortly after every change.
 
-- `backups\` holds older copies: the ten newest, then one per hour for a day and one per day for a month. A copy made just before an import has a name that starts with `before-import-` and stays for 30 days, however many others there are. If `board.json` is damaged or missing, the app opens the newest good copy and says so.
+- `board.json` holds the notes and everything else on the canvas, but not the pictures.
+- `photos\` holds the pictures. **If you copy the data by hand, take both**, the file and this folder. Do not rename the pictures: their names are made from their content. A photo whose picture is missing is shown as an empty frame. An export has everything in one file.
+- When the app starts, it removes pictures that nothing needs any more: neither the notes, nor "Recently deleted", nor one of the older copies.
+
+- `backups\` holds older copies of `board.json`: the ten newest, then one per hour for a day and one per day for a month. A copy made just before an import has a name that starts with `before-import-` and stays for 30 days, however many others there are. If `board.json` is damaged or missing, the app opens the newest good copy and says so.
 - `board-damaged-….json` is a damaged file that the app found and put aside. It never deletes one.
 - To go back to an older copy, use "Import an older copy" in the settings. If the app does not open your notes at all, close it and put the copy in the place of `board.json`.
 - The settings, such as the light or dark look, are in a file of their own, `settings.json`.
 - The file `board.json` has a format version. An older app does not open or change a file from a newer one.
 
+The small versions of the pictures that the canvas draws are in `%LOCALAPPDATA%\app.postitcanvas.desktop\previews`. The app makes them again when they are gone.
+
 Set `POSTIT_CANVAS_DATA_DIR` to use another folder, for example to try something out without touching your notes.
 
 ## Export and import
 
-"Export" in the settings saves everything in one zip file at a place of your choice, as a safe copy or for another computer. The zip file holds `board.json` with the notes, groups, arrows, tags and "Recently deleted". The settings are not in it.
+"Export" in the settings saves everything in one zip file at a place of your choice, as a safe copy or for another computer. The zip file holds `board.json` with the notes, groups, arrows, tags and "Recently deleted", and the folder `photos` with the pictures in full quality. The settings are not in it.
 
-"Import" opens such a zip file, or a plain notes file. "Import an older copy" starts in the folder with the copies that the app keeps by itself. The app shows how many notes are in the file and when they were saved, and asks before it changes anything:
+"Import" opens such a zip file, or a plain notes file. A plain notes file has no pictures in it: photos whose pictures are here already show them, the others are empty frames. "Import an older copy" starts in the folder with the copies that the app keeps by itself. The app shows how many notes are in the file and when they were saved, and asks before it changes anything:
 
-- Add keeps everything on the canvas and brings in what is missing. A note with the same title, text and tags is skipped, and one that was changed comes in as a second note. Nothing is covered: when a place is taken, the added notes move together to a free one. A group on the canvas that has no room for its added notes moves with them to the nearest free place.
+- Add keeps everything on the canvas and brings in what is missing. A note with the same title, text and tags is skipped, and one that was changed comes in as a second note. A photo with the same picture and title is skipped too. A photo on a new note always comes with it. Nothing is covered: when a place is taken, the added notes move together to a free one. A group on the canvas that has no room for its added notes moves with them to the nearest free place.
 - Replace puts them in the place of everything that is there, also in "Recently deleted".
 
 The app keeps a copy of the present notes first, for 30 days, and one Undo takes the import back.
