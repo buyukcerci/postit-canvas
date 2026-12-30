@@ -617,6 +617,78 @@ check("an arrow is seen on a photo that covers its end, and the mouse finds the 
   assert.deepEqual(await head.boundingBox(), place);
 });
 
+check("an arrow between two notes that touch or overlap is on top of them, and the mouse finds the notes", async ({ open, dataDir }) => {
+  const item = (id, x, y) => ({ id, x, y, title: id, tags: [], body: "", groupId: null, createdAt: 1, updatedAt: 1 });
+  const arrow = (from, to, fromSide, toSide) => ({ id: from + to, from, to, directed: true, fromSide, toSide });
+  const board = {
+    ...{ version: 3, deleted: [], groups: [], photos: [], deletedPhotos: [] },
+    // The first two overlap, and the second one covers the dot of the first. The others touch exactly.
+    notes: [item("A", 40, 60), item("B", 240, 10), item("C", 600, 60), item("D", 600, 260), item("E", 40, 400), item("F", 280, 400)],
+    arrows: [arrow("A", "B", "right", "right"), arrow("C", "D", "bottom", "top"), arrow("E", "F", null, null)],
+  };
+  writeFileSync(join(dataDir, "board.json"), JSON.stringify(board));
+  const { page } = await open();
+  await expectCount(page, ".note", 6);
+  await expectCount(page, ".arrows-on-top", 4);
+  /** What is at the middle of each head: the note that the mouse finds, and whether the head is drawn on it. */
+  const atHeads = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".react-flow__edge .arrow-head")].map((head) => {
+        const { x, y, width, height } = head.getBoundingClientRect();
+        const at = [x + width / 2, y + height / 2];
+        const forMouse = document.elementFromPoint(...at)?.closest(".note")?.innerText.trim() ?? null;
+        const drawings = [...document.querySelectorAll(".arrows-on-top")];
+        // Only for this question the drawings take part, to know what is on top.
+        for (const drawing of drawings) drawing.style.pointerEvents = "all";
+        const isDrawnOn = Boolean(document.elementFromPoint(...at)?.closest(".arrows-on-top"));
+        for (const drawing of drawings) drawing.style.pointerEvents = "";
+        return { forMouse, isDrawnOn };
+      }),
+    );
+  // The last one goes around its two notes, where no note covers it.
+  assert.deepEqual(await atHeads(), [
+    { forMouse: "B", isDrawnOn: true },
+    { forMouse: "D", isDrawnOn: true },
+    { forMouse: null, isDrawnOn: false },
+  ]);
+
+  // Pulled apart, the arrow is as always, at the dots that were chosen.
+  const { x, y } = await note(page, "D").boundingBox();
+  await drag(page, { x: x + 30, y: y + 150 }, { x: x + 30, y: y + 250 });
+  await expectCount(page, ".arrows-on-top", 2);
+  assert.deepEqual((await atHeads())[1], { forMouse: null, isDrawnOn: false });
+});
+
+check("undo shows a group again that it moves out of view, and else the canvas stays", async ({ open, dataDir }) => {
+  const item = (id, x, y, groupId = null) => ({ id, x, y, title: id, tags: [], body: "", groupId, createdAt: 1, updatedAt: 1 });
+  const board = {
+    ...{ version: 3, deleted: [], arrows: [], photos: [], deletedPhotos: [] },
+    notes: [item("Inside", 100, 100, "g"), item("Other", 600, 500)],
+    groups: [{ id: "g", name: "Trip", collapsed: false }],
+  };
+  writeFileSync(join(dataDir, "board.json"), JSON.stringify(board));
+  const { page } = await open();
+  const canvas = await page.locator(".canvas").boundingBox();
+  const boxOf = (title) => note(page, title).boundingBox();
+  const header = await page.locator(".group-header").boundingBox();
+  await drag(page, { x: header.x + 120, y: header.y + 12 }, { x: header.x + 520, y: header.y + 162 });
+  const other = await boxOf("Other");
+  await page.keyboard.press("Control+z");
+  await page.waitForTimeout(200);
+  assert.deepEqual(await boxOf("Other"), other, "the old place is in view, so the canvas stays");
+  await page.keyboard.press("Control+y");
+  await page.waitForTimeout(200);
+  assert.deepEqual(await boxOf("Other"), other);
+
+  // The old place of the group is left of the view then, and the group is not.
+  await drag(page, { x: canvas.x + 450, y: canvas.y + 600 }, { x: canvas.x + 50, y: canvas.y + 600 });
+  assert.ok((await boxOf("Other")).x < other.x - 390);
+  await page.keyboard.press("Control+z");
+  await page.waitForTimeout(200);
+  const frame = await page.locator('.react-flow__node[data-id="g"]').boundingBox();
+  assert.ok(frame.x >= canvas.x && frame.x + frame.width <= canvas.x + canvas.width, "all of the group is in view");
+});
+
 check("an arrow can be clicked where only the way around its note is in view", async (t) => {
   const item = (id, x, y) => ({
     ...{ id, x, y, title: id, body: "", tags: [], groupId: null, createdAt: 1, updatedAt: 1 },

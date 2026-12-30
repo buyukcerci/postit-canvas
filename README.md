@@ -34,7 +34,7 @@ The text of a note can have six formats, written with a few signs of Markdown:
 | `- item` or `* item` | a list |
 | `- [ ] item` and `- [x] item` | a checklist |
 
-You do not have to type the signs. While you write the text of a note, a bar at the bottom of the window has a button for each format; a second click takes the format away. Ctrl+B and Ctrl+I do the same for bold and italic. Without a selection they work on the word at the cursor; at the end of a formatted text they end the format, so that you can write on without it. Enter in a list starts the next item, and Enter in an empty item ends the list.
+You do not have to type the signs. While you write the text of a note, a bar at the bottom of the window has a button for each format; a second click takes the format away. Ctrl+B and Ctrl+I do the same for bold and italic. Without a selection they work on the word at the cursor; at the end of a formatted text they end the format, so that you can write on without it. Enter in the middle of a formatted text makes two lines that both have the format. Enter in a list starts the next item, and Enter in an empty item ends the list.
 
 Click the box of a checklist item to tick or untick it. The note does not have to be open or selected.
 
@@ -79,7 +79,7 @@ Set `POSTIT_CANVAS_DATA_DIR` to use another folder, for example to try something
 
 "Import" opens such a zip file, or a plain notes file. A plain notes file has no pictures in it: photos whose pictures are here already show them, the others are empty frames. "Import an older copy" starts in the folder with the copies that the app keeps by itself. The app shows how many notes are in the file and when they were saved, and asks before it changes anything:
 
-- Add keeps everything on the canvas and brings in what is missing. A note with the same title, text and tags is skipped, and one that was changed comes in as a second note. A photo with the same picture and title is skipped too. A photo on a new note always comes with it. Nothing is covered: when a place is taken, the added notes move together to a free one. A group on the canvas that has no room for its added notes moves with them to the nearest free place.
+- Add keeps everything on the canvas and brings in what is missing. A note with the same title, text and tags is skipped, and one that was changed comes in as a second note. A photo with the same picture and title is skipped too. A photo on a new note always comes with it. Nothing is covered: when a place is taken, the added notes move together to a free one. A collapsed group that gets notes opens, and what is in its way moves aside until you collapse it again. An open group that has no room for its added notes moves with them to the nearest free place.
 - Replace puts them in the place of everything that is there, also in "Recently deleted".
 
 The app keeps a copy of the present notes first, for 30 days, and one Undo takes the import back.

@@ -141,8 +141,10 @@ test("after Replace the imported notes are in view and saved", async () => {
   const app = await start();
   await choose(app, ready(other));
   await app.user.click(screen.getByRole("button", { name: "Replace" }));
-  await vi.waitFor(() => expect(screen.getByRole("heading", { name: "Imported x" })).toBeTruthy());
-  expect(screen.getByRole("heading", { name: "Imported y" })).toBeTruthy();
+  // The canvas moves there, and on the way only one of them may be in view.
+  await vi.waitFor(() => {
+    for (const name of ["Imported x", "Imported y"]) expect(screen.getByRole("heading", { name })).toBeTruthy();
+  });
   await act(() => app.backend.clickClose());
   expect(app.backend.file).toEqual(other);
 });
