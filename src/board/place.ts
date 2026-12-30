@@ -28,7 +28,9 @@ interface Unit {
  * Adds the notes and photos of another board to this one so that they cover nothing. They
  * keep their layout to each other and stay as close as possible to where they were; only
  * when there is no room for that, those of a group on this board and all others are placed
- * separately. A group on this board that has no room for what joins it moves with it.
+ * separately. An open group on this board that has no room for what joins it moves with it.
+ * In a collapsed one they only keep clear of what is in it, because everything else makes
+ * room when it opens.
  *
  * They have the ids of the groups that they will be in. `shifts` has the groups
  * of those that are on this board already.
@@ -38,14 +40,19 @@ export function placeItems(
   arrivals: Board,
   shifts: ReadonlyMap<string, Point>,
 ): Board {
-  const units = untangled(toUnits(cardsOf(arrivals), shifts));
+  const all = toUnits(cardsOf(arrivals), shifts);
+  const start = all.find((unit) => unit.shift)?.shift ?? { x: 0, y: 0 };
+  const isHidden = ({ cards: [card], shift }: Unit) => shift && board.groups[card!.groupId!]!.collapsed;
+  let next = board;
+  for (const unit of all.filter(isHidden)) next = joinHidden(next, arrivals, unit);
+  const units = untangled(all.filter((unit) => !isHidden(unit)));
+  if (units.length === 0) return next;
   const joining = units.filter((unit) => unit.shift);
   const free = units.filter((unit) => !unit.shift);
 
-  const shared = findShift(board, units, joining[0]?.shift ?? { x: 0, y: 0 });
-  if (shared) return withUnits(board, arrivals, units, shared);
+  const shared = findShift(next, units, start);
+  if (shared) return withUnits(next, arrivals, units, shared);
 
-  let next = board;
   for (const unit of joining) next = join(next, arrivals, unit);
   if (free.length === 0) return next;
   const alone = joining.length > 0 ? findShift(next, free, { x: 0, y: 0 }) : undefined;
@@ -80,12 +87,14 @@ function moved(cards: Card[], { x, y }: Point): Card[] {
 
 /** The user may have put cards on top of each other. Whatever covers something moves off it. */
 function untangled(units: Unit[]): Unit[] {
-  const tidy = units.map((unit) => {
-    const steps = stepsApart(unit.cards);
-    return { ...unit, cards: unit.cards.flatMap((card, index) => moved([card], steps[index]!)) };
-  });
+  const tidy = units.map(untangledCards);
   const steps = stepsApart(tidy.map(boxOf));
   return tidy.map((unit, index) => ({ ...unit, cards: moved(unit.cards, steps[index]!) }));
+}
+
+function untangledCards(unit: Unit): Unit {
+  const steps = stepsApart(unit.cards);
+  return { ...unit, cards: unit.cards.flatMap((card, index) => moved([card], steps[index]!)) };
 }
 
 /** How far each box has to move so that none covers another one. Large boxes stay rather than small ones. */
@@ -189,17 +198,29 @@ function joinOneByOne(board: Board, arrivals: Board, unit: Unit): Board | undefi
 function joinAndMove(board: Board, arrivals: Board, unit: Unit): Board {
   const groupId = unit.cards[0]!.groupId!;
   const { members, others } = spaceAround(board, groupId);
-  const rects: Rect[] = unit.cards;
+  const joined = withUnits(board, arrivals, [unit], shiftOff(members, unit));
+  return moveGroup(joined, groupId, shiftToRoom(groupFrames(joined).get(groupId)!, others));
+}
+
+/** Adds cards to a collapsed group. It does not matter yet what else lies there. */
+function joinHidden(board: Board, arrivals: Board, unit: Unit): Board {
+  const tidy = untangledCards(unit);
+  const members = cardsOf(board).filter(({ groupId }) => groupId === unit.cards[0]!.groupId);
+  return withUnits(board, arrivals, [tidy], shiftOff(members, tidy));
+}
+
+/** The shortest way for the cards to where they cover nothing in their group. */
+function shiftOff(members: Rect[], { cards, shift }: Unit): Point {
+  const rects: Rect[] = cards;
   const covered = new Boxes(members);
-  const shift =
-    nearestPlace(unit.shift!, RINGS, ({ x, y }) => {
-      const space = x === unit.shift!.x && y === unit.shift!.y ? 0 : GAP / 2;
+  return (
+    nearestPlace(shift!, RINGS, ({ x, y }) => {
+      const space = x === shift!.x && y === shift!.y ? 0 : GAP / 2;
       return !rects.some((rect) =>
         covered.meet(padded({ ...rect, x: rect.x + x, y: rect.y + y }, space)),
       );
-    }) ?? shiftBeside(members.reduce(union), rects.reduce(union));
-  const joined = withUnits(board, arrivals, [unit], shift);
-  return moveGroup(joined, groupId, shiftToRoom(groupFrames(joined).get(groupId)!, others));
+    }) ?? shiftBeside(members.reduce(union), rects.reduce(union))
+  );
 }
 
 /** The shortest way to a place beside everything that is on the board. */

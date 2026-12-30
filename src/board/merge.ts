@@ -1,3 +1,4 @@
+import { openGroup } from "./aside";
 import { dropExpired, restoreItem } from "./board";
 import { cardsById, itemOf } from "./cards";
 import { groupFrames } from "./groups";
@@ -28,7 +29,8 @@ export interface Merge {
 
 /**
  * Adds what is in `file` but not on the board, and changes nothing that is there. Only
- * a group that has no room for what is added to it moves.
+ * an open group that has no room for what is added to it moves, and what is in the way of
+ * a collapsed one, because it opens.
  * A note counts as there when its title, text and tags are the same, wherever it is, and
  * a photo when its picture and title are. A new note always brings the photos on it.
  */
@@ -79,12 +81,14 @@ export function addBoard(board: Board, file: Board, newId: () => string, now: nu
 
   const groupIds = new Map<string, string>();
   const groups = { ...next.groups };
+  // What is added has to be seen.
+  const opening: string[] = [];
   for (const id of new Set([...missing, ...missingPhotos].map((item) => item.groupId))) {
     if (!id) continue;
-    const group = groups[id] ?? { ...imported.groups[id]!, id: freeId(id) };
+    const group = groups[id] ?? { ...imported.groups[id]!, id: freeId(id), collapsed: false };
     groupIds.set(id, group.id);
-    // What is added has to be seen.
-    groups[group.id] = { ...group, collapsed: false };
+    groups[group.id] = group;
+    if (group.collapsed) opening.push(group.id);
   }
 
   const renamed = <T extends Note | Photo>(item: T): T => ({
@@ -120,6 +124,7 @@ export function addBoard(board: Board, file: Board, newId: () => string, now: nu
       notes: inOrder(placed.notes, others.notes, arrivals.notes),
       photos: inOrder(placed.photos, others.photos, arrivals.photos),
     };
+    for (const id of opening) next = openGroup(next, id);
   }
 
   const arrows = missingArrows(next, imported, ids, freeId);

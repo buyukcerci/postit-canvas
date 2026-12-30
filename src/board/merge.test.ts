@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { closeGroup, openGroup } from "./aside";
 import { connect, createNote, deleteItems, putNote } from "./board";
 import { noteRect, overlaps } from "./geometry";
 import { changeGroup, createGroup, groupFrames } from "./groups";
@@ -185,6 +186,76 @@ describe("groups", () => {
     expect(merge.board.notes["c"]).toMatchObject({ x: 7000, y: 7300, groupId: "g" });
     expect(merge.board.groups).toEqual({ g: { id: "g", name: "Renamed", collapsed: false } });
   });
+
+  /** With all groups in it collapsed. */
+  const closed = (board: Board) =>
+    Object.keys(board.groups).reduce((next, id) => changeGroup(next, id, { collapsed: true }), board);
+  const placesOf = (board: Board, ids = Object.keys(board.notes)) =>
+    Object.fromEntries(ids.map((id) => [id, [board.notes[id]!.x, board.notes[id]!.y]]));
+
+  test("what is in the way of a collapsed group makes room when it opens for its added notes", () => {
+    const here = closed(boardOf([["a", 0, 0, "g"], ["b", 0, 300, "g"], ["x", 40, 80], ["y", 300, 40], ["far", 900, 0]]));
+    const file = boardOf([["a", 0, 0, "g"], ["c", 264, 0, "g"], ["d", 0, 600], ["e", 290, 310]]);
+    const { board, added } = add(here, file);
+    expect(added).toEqual(["c", "d", "e"]);
+    // The group stays, and the new note is in it as in the file, where another one lay.
+    expect(placesOf(board, ["a", "b", "c", "far"])).toEqual({ a: [0, 0], b: [0, 300], c: [264, 0], far: [900, 0] });
+    const frame = groupFrames(board).get("g")!;
+    const loose = Object.values(board.notes).filter((note) => !note.groupId);
+    for (const note of loose) {
+      expect(overlaps(noteRect(note), frame), note.id).toBe(false);
+      for (const other of loose) {
+        expect(other !== note && overlaps(noteRect(note), noteRect(other)), `${note.id} on ${other.id}`).toBe(false);
+      }
+    }
+    // It is the same as opening it by hand with the note in it, and closing brings the others back.
+    const byHand = openGroup({ ...board, notes: { ...board.notes, ...here.notes }, groups: here.groups }, "g");
+    expect(placesOf(board)).toEqual(placesOf(byHand));
+    expect(placesOf(closeGroup(board, "g"), Object.keys(here.notes))).toEqual(placesOf(here));
+    // The other added notes have their places for themselves.
+    expect(placesOf(closeGroup(board, "g"), ["d", "e"])).toEqual(placesOf(board, ["d", "e"]));
+    expect(add(board, file).board).toBe(board);
+  });
+
+  test("several collapsed groups open in one import, and an open one that is closed in moves as before", () => {
+    const around: Place[] = [];
+    for (let x = -3; x <= 3; x++) {
+      for (let y = -3; y <= 3; y++) if (x || y) around.push([`${x},${y}`, 5000 + x * 290, y * 270]);
+    }
+    let here = closed(boardOf([["a", 0, 0, "g"], ["b", 270, 90, "h"], ["o", 5000, 0, "open"], ["x", 80, 80], ["y", 560, 60], ...around]));
+    here = changeGroup(here, "open", { collapsed: false });
+    const file = boardOf([
+      ["a", 0, 0, "g"], ["a1", 0, 224, "g"], ["b", 270, 90, "h"], ["b1", 534, 90, "h"], ["o", 5000, 0, "open"], ["o1", 5290, 0, "open"],
+    ]);
+    const { board } = add(here, file);
+    expect(Object.values(board.groups).map(({ collapsed }) => collapsed)).toEqual([false, false, false]);
+    const { a, a1, b, b1, o, o1 } = board.notes;
+    expect([a1!.x - a!.x, a1!.y - a!.y]).toEqual([0, 224]);
+    expect([b1!.x - b!.x, b1!.y - b!.y]).toEqual([264, 0]);
+    expect([o1!.x - o!.x, o1!.y - o!.y]).toEqual([290, 0]);
+    expect([o!.x, o!.y]).not.toEqual([5000, 0]);
+    const boxes = [...takenBy(board)];
+    for (const [id, box] of boxes) {
+      for (const [other, otherBox] of boxes) expect(id !== other && overlaps(box, otherBox), `${id} on ${other}`).toBe(false);
+    }
+    const back = closeGroup(closeGroup(board, "h"), "g");
+    const { o: _, ...rest } = placesOf(here);
+    expect(placesOf(back, Object.keys(rest))).toEqual(rest);
+  });
+
+  test("hundreds of notes come into a collapsed group quickly as well", () => {
+    const places: Place[] = Array.from({ length: 1000 }, (_, i) =>
+      i < 300 ? [`n${i}`, (i % 20) * 264, Math.floor(i / 20) * 224, "g"] : [`n${i}`, ((i - 300) % 35) * 264, 90 + Math.floor((i - 300) / 35) * 224],
+    );
+    const here = closed(boardOf(places));
+    const notes = Object.values(here.notes).map((note) => (note.groupId ? { ...note, body: "x" } : note));
+    const file = { ...here, notes: Object.fromEntries(notes.map((note) => [note.id, note])) };
+    const start = performance.now();
+    const { board, added } = add(here, file);
+    expect(performance.now() - start).toBeLessThan(5000);
+    expect(added).toHaveLength(300);
+    expect(placesOf(closeGroup(board, "g"), Object.keys(here.notes))).toEqual(placesOf(here));
+  }, 20_000);
 
   test.each([100, 500, 1000])("%i changed notes come into one group in less than a second", (count) => {
     // A block of notes in the group at a corner of 1,000 notes, with others right beside and below it.

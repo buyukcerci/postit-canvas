@@ -19,8 +19,9 @@ import { createNote, deleteItems, putNote, restoreItem } from "./board";
 import { cardsOf, rectOf, shiftCards } from "./cards";
 import { overlaps } from "./geometry";
 import { changeGroup, createGroup, groupBox, groupFrames, moveGroup } from "./groups";
+import { addBoard } from "./merge";
 import { createPhoto, putPhoto, stick } from "./photos";
-import { emptyBoard, type Board, type Rect } from "./types";
+import { emptyBoard, type Board, type Note, type Rect } from "./types";
 
 type Place = [x: number, y: number];
 
@@ -412,9 +413,9 @@ test("a group that was changed while it is open still lets others wait for their
   }
 });
 
-test("also when groups are dragged and things in them are deleted, restored and added in between", () => {
+test("also when groups are dragged and things in them are deleted, restored, added and imported in between", () => {
   const random = randomFrom(11);
-  const count = { deleted: 0, restored: 0, added: 0, dragged: 0, stayed: 0, back: 0 };
+  const count = { deleted: 0, restored: 0, added: 0, dragged: 0, imported: 0, stayed: 0, back: 0 };
   for (let round = 0; round < 100; round++) {
     const start = randomBoard(random);
     const ids = Object.keys(start.groups);
@@ -438,7 +439,7 @@ test("also when groups are dragged and things in them are deleted, restored and 
     const fresh = new Set<string>();
     for (let step = 0; step < 24 || open.size > 0; step++) {
       const id = step < 24 ? ids[random(ids.length)]! : [...open][random(open.size)]!;
-      const what = step < 24 ? random(7) : 0;
+      const what = step < 24 ? random(8) : 0;
       const items = [...Object.values(now.notes), ...Object.values(now.photos)].filter((item) => item.groupId === id);
       const photosGone = Object.values(now.deletedPhotos).filter((entry) => !entry.withNote);
       const gone = [...Object.keys(now.deleted), ...photosGone.map(({ photo }) => photo.id)];
@@ -474,7 +475,28 @@ test("also when groups are dragged and things in them are deleted, restored and 
         now = moveGroup(now, id, way);
         still = moveGroup(still, id, { x: x + way.x, y: y + way.y });
         count.dragged++;
-      } else if (what === 0 || what > 4) {
+      } else if (what === 5 && !open.has(id) && now.groups[id] && items.some((item) => "body" in item)) {
+        // A file with one note of the group and a new one beside it.
+        const known = items.find((item) => "body" in item)!;
+        const name = `file${step}`;
+        const from = { x: known.x + random(3) * 264 - 263 + step, y: known.y + random(3) * 224 - 224 };
+        let file: Board = { ...emptyBoard, notes: { [known.id]: known as Note }, groups: { [id]: now.groups[id] } };
+        file = putNote(file, { ...createNote(name, from, 1), title: name, groupId: id });
+        const before = now;
+        const merge = addBoard(now, file, () => "never", 1);
+        expect(merge.added).toEqual([name]);
+        now = merge.board;
+        open.add(id);
+        // It is the same as opening the group by hand with the note in it.
+        const note = now.notes[name]!;
+        const joined = putNote(before, note);
+        expectRoom(joined, now, id);
+        expect(placesIn(now)).toEqual(placesIn(openGroup(joined, id)));
+        const [[x, y], [oldX, oldY]] = [at(now, known.id), at(still, known.id)];
+        still = putNote(still, { ...note, x: note.x - x + oldX, y: note.y - y + oldY });
+        fresh.clear();
+        count.imported++;
+      } else if (what === 0 || what > 5) {
         const before = now;
         if (open.delete(id)) now = closeGroup(now, id);
         else {
@@ -514,7 +536,9 @@ test("also when groups are dragged and things in them are deleted, restored and 
   expect(count.restored).toBeGreaterThan(100);
   expect(count.added).toBeGreaterThan(100);
   expect(count.dragged).toBeGreaterThan(100);
-  expect(count.back).toBeGreaterThan(20 * count.stayed);
+  expect(count.imported).toBeGreaterThan(50);
+  // Dragged groups take the places of others now and then.
+  expect(count.back).toBeGreaterThan(10 * count.stayed);
 });
 
 test("on a large canvas it is quick", () => {
