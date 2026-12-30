@@ -15,9 +15,11 @@ export const LINE_REACH = MARGIN + CLICK_REACH + 3;
 
 export interface ArrowEnd {
   rect: Rect;
-  /** Null takes the side that faces the other end. */
+  /** Null takes the side that faces the other end, or one in sight when that is under the other end. */
   side: Side | null;
 }
+
+type Sides = [from: Side, to: Side];
 
 /**
  * The corners of an arrow, from its start to its end. It leaves and meets the
@@ -26,14 +28,23 @@ export interface ArrowEnd {
 export function routeArrow(from: ArrowEnd, to: ArrowEnd): Point[] {
   const space = spaceBetween(from.rect, to.rect);
   const room = Math.max(0, Math.min(MARGIN, space / 2));
-  const [fromSide, toSide] = chooseSides(from, to, room);
-  const startDot = dotOf(from.rect, fromSide);
-  const endDot = dotOf(to.rect, toSide);
-  const way =
-    // Notes on top of each other hide an arrow whose sides nobody has chosen, whatever way it takes.
-    (space > 0 || from.side || to.side) &&
-    (findDirectWay(from.rect, fromSide, to.rect, toSide, room) ??
-      findWayAround(from.rect, fromSide, to.rect, toSide));
+  const findWay = ([fromSide, toSide]: Sides) =>
+    findDirectWay(from.rect, fromSide, to.rect, toSide, room) ??
+    findWayAround(from.rect, fromSide, to.rect, toSide);
+
+  let sides = facingSides(from, to, room);
+  let way: Point[] | null = null;
+  if (space < 0) {
+    const ways = openSides(from, to, sides).map((sides) => ({ sides, way: findWay(sides) }));
+    for (const other of ways) {
+      if (!other.way || (way && lengthOf(way) <= lengthOf(other.way))) continue;
+      ({ sides, way } = other);
+    }
+  } else if (space > 0 || from.side || to.side) {
+    way = findWay(sides);
+  }
+  const startDot = dotOf(from.rect, sides[0]);
+  const endDot = dotOf(to.rect, sides[1]);
   // A dot under the other note cannot be reached.
   if (!way) return [startDot, endDot];
 
@@ -90,7 +101,7 @@ function waysOut(rect: Rect, side: Side, other: Rect): Point[][] {
   return open.map((end) => [start, end]);
 }
 
-function chooseSides(from: ArrowEnd, to: ArrowEnd, margin: number): [Side, Side] {
+function facingSides(from: ArrowEnd, to: ArrowEnd, margin: number): Sides {
   // Next to a chosen dot, the other end looks at the place where the line leaves that dot.
   const seen = ({ rect, side }: ArrowEnd): Rect =>
     side ? { ...dotOf(rect, side, margin), width: 0, height: 0 } : rect;
@@ -98,6 +109,29 @@ function chooseSides(from: ArrowEnd, to: ArrowEnd, margin: number): [Side, Side]
     from.side ?? facingSide(from.rect, seen(to)),
     to.side ?? facingSide(to.rect, seen(from)),
   ];
+}
+
+/**
+ * For ends that lie on each other: the sides where the arrow can be seen. These are
+ * the facing ones when they are free, or else all that are. The user's own dots stay.
+ */
+function openSides(from: ArrowEnd, to: ArrowEnd, facing: Sides): Sides[] {
+  const all: Side[] = ["right", "left", "bottom", "top"];
+  const pairs = (from.side ? [from.side] : all).flatMap((fromSide) =>
+    (to.side ? [to.side] : all).map((toSide): Sides => [fromSide, toSide]),
+  );
+  // Better with room for the head than close along the edge of the other end.
+  for (const room of [HEAD_WIDTH / 2, 0]) {
+    const isOpen = (rect: Rect, side: Side, other: Rect) =>
+      isFree(dotOf(rect, side), dotOf(rect, side, GAP + HEAD_LENGTH), [grow(other, room)]);
+    const areOpen = ([fromSide, toSide]: Sides) =>
+      (from.side !== null || isOpen(from.rect, fromSide, to.rect)) &&
+      (to.side !== null || isOpen(to.rect, toSide, from.rect));
+    if (areOpen(facing)) return [facing];
+    const open = pairs.filter(areOpen);
+    if (open.length > 0) return open;
+  }
+  return [];
 }
 
 function grow({ x, y, width, height }: Rect, by: number): Rect {

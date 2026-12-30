@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { contains, dotOf, noteRect } from "../board/geometry";
+import { contains, dotOf, facingSide, noteRect } from "../board/geometry";
+import { COLLAPSED_SIZE } from "../board/groups";
 import type { Point, Rect, Side } from "../board/types";
 import { drawHead, drawLine, middleOf, routeArrow } from "./arrowPath";
 
@@ -134,6 +135,66 @@ test("with one chosen dot the other end faces the place where the line leaves", 
   const points = routeArrow({ rect: a, side: null }, { rect: b, side: "top" });
   expect(points.at(-1)).toEqual({ x: 620, y: -5 });
   expect(points[0]).toEqual({ x: 245, y: 100 });
+});
+
+describe("a side that nobody has chosen, when the boxes overlap", () => {
+  /** The places of the dots where an arrow can end: not under the other box. */
+  const openDots = (rect: Rect, chosen: Side | null, other: Rect) =>
+    (chosen ? [chosen] : sides)
+      .filter((side) => !contains(other, dotOf(rect, side, 0.5)))
+      .map((side) => dotOf(rect, side));
+
+  test("the line to a card on the note takes a side of the card that is free", () => {
+    const card = { x: 200, y: 80, ...COLLAPSED_SIZE };
+    const points = routeArrow({ rect: a, side: "left" }, { rect: card, side: null });
+    expect(points[0]).toEqual({ x: -5, y: 100 });
+    // Not the left side, which is on the note.
+    expect(points.at(-1)).toEqual({ x: 320, y: 153 });
+    for (const place of placesOn(drawLine(points))) {
+      expect(contains(a, place) || contains(card, place)).toBe(false);
+    }
+  });
+
+  test.each([
+    ["note", { width: a.width, height: a.height }],
+    ["card", COLLAPSED_SIZE],
+  ])("is free and the whole line in sight wherever the %s lies, if there is one", (_, size) => {
+    let found = 0;
+    for (let x = -size.width + 10; x < a.width; x += 23) {
+      for (let y = -size.height + 7; y < a.height; y += 19) {
+        const b = { x, y, ...size };
+        for (const [from, to] of [[null, null], ...sides.flatMap((s) => [[s, null], [null, s]])] as [Side | null, Side | null][]) {
+          const starts = openDots(a, from, b);
+          const ends = openDots(b, to, a);
+          if (starts.length === 0 || ends.length === 0) continue;
+          found++;
+          const points = routeArrow({ rect: a, side: from }, { rect: b, side: to });
+          const at = `${from} to ${to}, at ${x}, ${y}`;
+          expect(starts.some((dot) => near(dot, points[0]!) <= 5), at).toBe(true);
+          expect(ends.some((dot) => near(dot, points.at(-1)!) <= 5), at).toBe(true);
+          for (const place of placesOn(drawLine(points))) {
+            expect(Math.min(awayFrom(a, place), awayFrom(b, place)), at).toBeGreaterThan(0);
+          }
+        }
+      }
+    }
+    expect(found).toBeGreaterThan(500);
+  });
+
+  test("a line that is in sight already keeps its sides", () => {
+    // The right dot is free, and it is the one that faces the other note.
+    const points = routeArrow({ rect: a, side: null }, { rect: noteRect({ x: 200, y: 150 }), side: "right" });
+    expect(points[0]).toEqual({ x: 245, y: 100 });
+  });
+
+  test("boxes that do not overlap keep the sides that face each other", () => {
+    for (const b of [noteRect({ x: 241, y: 90 }), noteRect({ x: -300, y: 150 }), noteRect({ x: 200, y: 230 })]) {
+      const facing = [facingSide(a, b), facingSide(b, a)] as const;
+      expect(routeArrow({ rect: a, side: null }, { rect: b, side: null })).toEqual(
+        routeArrow({ rect: a, side: facing[0] }, { rect: b, side: facing[1] }),
+      );
+    }
+  });
 });
 
 test("notes on top of each other still have a line that can be drawn", () => {
