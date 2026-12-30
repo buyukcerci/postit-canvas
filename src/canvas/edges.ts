@@ -1,6 +1,8 @@
 import type { Edge } from "@xyflow/react";
+import { itemOf } from "../board/cards";
 import { NOTE_HEIGHT, NOTE_WIDTH } from "../board/geometry";
 import { bundleArrows, COLLAPSED_SIZE, visibleEnd } from "../board/groups";
+import { photoSize, photoTitle } from "../board/photos";
 import { noteTitle } from "../board/text";
 import type { Arrow, Board, Point, Side } from "../board/types";
 import type { AppState } from "../state/store";
@@ -28,13 +30,14 @@ const NOTE_SIZE: Size = { width: NOTE_WIDTH, height: NOTE_HEIGHT };
 export function describeArrow(board: Board, { from, to, directed }: Arrow): string {
   const [first, second] = [from, to].map((id) => {
     const note = board.notes[id];
-    return note ? noteTitle(note) : "";
+    const photo = board.photos[id];
+    return note ? noteTitle(note) : photo ? photoTitle(photo) : "";
   });
   return directed ? `Arrow from ${first} to ${second}` : `Line between ${first} and ${second}`;
 }
 
 /**
- * Turns the arrows into React Flow edges. An arrow to a note in a collapsed
+ * Turns the arrows into React Flow edges. An arrow to something in a collapsed
  * group ends at the group. Several arrows that would lie on top of each other
  * become one line with a number. Like the nodes, unchanged edges keep their identity.
  */
@@ -55,6 +58,8 @@ export function createEdgeBuilder(): (input: Pick<AppState, "board" | "selection
         old.ariaLabel === label &&
         old.source === from &&
         old.target === to &&
+        isSize(old.data!.fromSize, sizeOf(board, from)) &&
+        isSize(old.data!.toSize, sizeOf(board, to)) &&
         old.data!.arrows.length === arrows.length &&
         old.data!.arrows.every((arrow, index) => arrow === arrows[index]);
       next.set(id, same ? old : { ...arrowEdge(board, id, from, to, arrows), selected, ariaLabel: label });
@@ -62,6 +67,17 @@ export function createEdgeBuilder(): (input: Pick<AppState, "board" | "selection
     previous = next;
     return [...next.values()];
   };
+}
+
+/** The size of a note, a photo or a collapsed group. */
+function sizeOf(board: Board, id: string): Size {
+  const photo = board.photos[id];
+  if (photo) return photoSize(photo);
+  return board.notes[id] ? NOTE_SIZE : COLLAPSED_SIZE;
+}
+
+function isSize(a: Size, b: Size): boolean {
+  return a.width === b.width && a.height === b.height;
 }
 
 function arrowEdge(
@@ -73,8 +89,7 @@ function arrowEdge(
 ): CanvasEdge {
   const pointsTo = (end: string) =>
     arrows.some(({ directed, to }) => directed && visibleEnd(board, to) === end);
-  const size = (end: string) => (board.notes[end] ? NOTE_SIZE : COLLAPSED_SIZE);
-  // The dots are on the notes: a collapsed group has none, and several arrows may use different ones.
+  // The dots are on notes and photos: a collapsed group has none, and several arrows may use different ones.
   const [only] = arrows.length === 1 ? arrows : [];
   return {
     id,
@@ -87,10 +102,10 @@ function arrowEdge(
     selectable: arrows.length === 1,
     data: {
       arrows,
-      fromSize: size(from),
-      toSize: size(to),
-      fromSide: only && board.notes[from] ? only.fromSide : null,
-      toSide: only && board.notes[to] ? only.toSide : null,
+      fromSize: sizeOf(board, from),
+      toSize: sizeOf(board, to),
+      fromSide: only && itemOf(board, from) ? only.fromSide : null,
+      toSide: only && itemOf(board, to) ? only.toSide : null,
       headAtFrom: pointsTo(from),
       headAtTo: pointsTo(to),
     },

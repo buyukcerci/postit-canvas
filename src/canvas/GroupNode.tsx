@@ -32,7 +32,7 @@ export const GroupNode = memo(function GroupNode({ data }: NodeProps<GroupNodeTy
         ) : (
           <h3 title={groupName(group)}>{groupName(group)}</h3>
         )}
-        <span className="group-count">{count === 1 ? "1 note" : `${count} notes`}</span>
+        <span className="group-count">{count}</span>
       </header>
     </section>
   );

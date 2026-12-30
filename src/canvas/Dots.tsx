@@ -11,7 +11,7 @@ export function Dots() {
       id={CENTER}
       type="source"
       position={side}
-      title="Drag to another note to connect"
+      title="Drag to another note or photo to connect"
     />
   ));
 }

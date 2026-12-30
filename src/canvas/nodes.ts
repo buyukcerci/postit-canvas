@@ -1,18 +1,20 @@
 import { Position, type Node } from "@xyflow/react";
 import { NOTE_HEIGHT, NOTE_WIDTH } from "../board/geometry";
+import { groupIdOf } from "../board/cards";
 import { COLLAPSED_SIZE, groupBox, groupFrames, groupName, hiddenIn } from "../board/groups";
 import { photoSize, photoTitle, placeOf } from "../board/photos";
 import { noteTitle } from "../board/text";
 import type { Board, Group, Note, Photo, Point, Rect } from "../board/types";
-import { findDropTargets, type AppState, type EditField } from "../state/store";
+import { countItems, findDropTargets, type AppState, type EditField } from "../state/store";
 
 export type NoteNodeData = { note: Note; editing: EditField | null };
 export type NoteNodeType = Node<NoteNodeData, "note">;
 export type GroupNodeData = {
   group: Group;
-  count: number;
+  /** How many notes and photos are in it, in words. */
+  count: string;
   renaming: boolean;
-  /** A note is being dragged over it and would join it. */
+  /** A note or photo is being dragged over it and would join it. */
   isTarget: boolean;
 };
 export type GroupNodeType = Node<GroupNodeData, "noteGroup">;
@@ -41,9 +43,15 @@ export function createNodeBuilder(): (input: Input) => CanvasNode[] {
   return ({ board, selection, editing, dragged }) => {
     const next = new Map<string, CanvasNode>();
 
-    const counts = new Map<string, number>();
-    for (const { groupId } of Object.values(board.notes)) {
-      if (groupId) counts.set(groupId, (counts.get(groupId) ?? 0) + 1);
+    const counts = new Map<string, { notes: number; photos: number }>();
+    for (const kind of ["notes", "photos"] as const) {
+      for (const id of Object.keys(board[kind])) {
+        const groupId = groupIdOf(board, id);
+        if (!groupId) continue;
+        const count = counts.get(groupId) ?? { notes: 0, photos: 0 };
+        count[kind]++;
+        counts.set(groupId, count);
+      }
     }
     const targets = new Set(findDropTargets(board, dragged).values());
     for (const [id, frame] of groupFrames(board, dragged)) {
@@ -51,9 +59,10 @@ export function createNodeBuilder(): (input: Input) => CanvasNode[] {
       if (!group) continue;
       const box = groupBox(group, frame);
       const selected = selection.has(id);
+      const { notes, photos } = counts.get(id) ?? { notes: 0, photos: 0 };
       const data = {
         group,
-        count: counts.get(id) ?? 0,
+        count: countItems(notes, photos),
         renaming: editing?.id === id,
         isTarget: targets.has(id),
       };
@@ -181,7 +190,7 @@ function groupNode(data: GroupNodeData, box: Rect, selected: boolean): GroupNode
     dragHandle: ".group-header",
     style: { pointerEvents: "none" },
     connectable: false,
-    ariaLabel: `Group: ${groupName(group)}, ${count === 1 ? "1 note" : `${count} notes`}`,
+    ariaLabel: `Group: ${groupName(group)}, ${count}`,
   };
 }
 

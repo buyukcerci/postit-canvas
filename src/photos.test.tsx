@@ -253,3 +253,62 @@ test("a photo dropped on a note in a group is in that group, and pulled out it i
   drag(nodeOf("on"), { x: 200, y: 200 }, { x: 700, y: 600 });
   expect(board().photos.on).toMatchObject({ noteId: null, groupId: null });
 });
+
+test("a title is written on the border, and search finds it", async () => {
+  const user = await start(sample);
+  act(() => select(["free"]));
+  await user.keyboard("{Enter}");
+  await user.keyboard("Çiçek{Enter}");
+  expect(board().photos.free!.title).toBe("Çiçek");
+  expect(nodeOf("free").textContent).toContain("Çiçek");
+
+  // The photo without a title is not among the results, with or without a search.
+  const rows = () => [...document.querySelectorAll(".search .row-text")].map((row) => row.textContent);
+  expect(rows()).toEqual(["ÇiçekPhoto", "n"]);
+  await user.type(screen.getByLabelText("Search titles"), "cicek{Enter}");
+  expect(rows()).toEqual(["ÇiçekPhoto"]);
+  expect([...useApp.getState().selection]).toEqual(["free"]);
+});
+
+test("a double-click on the border opens the title, and V shows the photo large", async () => {
+  const user = await start(sample);
+  fireEvent.doubleClick(nodeOf("free").querySelector("figcaption")!);
+  expect(screen.getByLabelText("Title of the photo")).toBeTruthy();
+  await user.keyboard("van{Escape}v");
+  expect(board().photos.free!.title).toBe("van");
+  expect(useApp.getState().largePhoto).toBe("free");
+});
+
+test("a photo in a collapsed group is found and shown", async () => {
+  const titled = putPhoto(sample, { ...sample.photos.on!, title: "Beach" });
+  await start(changeGroup(createGroup(titled, "g", "Trip", ["n", "free"]), "g", { collapsed: true }));
+  expect(document.querySelector(".group-count")!.textContent).toBe("1 note, 2 photos");
+  fireEvent.click(screen.getByRole("button", { name: /Beach/ }));
+  expect(board().groups.g!.collapsed).toBe(false);
+  expect(nodeOf("on")).toBeTruthy();
+});
+
+test("the commands for groups work on photos, and one on a note acts for the note", async () => {
+  const user = await start(sample);
+  act(() => select(["on"]));
+  expect(screen.getByRole("toolbar", { name: "Selection" }).textContent).toContain("1 photo");
+  await user.keyboard("{Control>}g{/Control}{Escape}");
+  expect(board().notes.n!.groupId).toBeTruthy();
+  act(() => select(["free", "on", "n"]));
+  expect(screen.getByRole("toolbar", { name: "Selection" }).textContent).toContain("1 note, 2 photos");
+  await user.keyboard("{Control>}{Shift>}g{/Shift}{/Control}");
+  expect(board().groups).toEqual({});
+});
+
+test("photos are connected like notes, and the arrow follows the size", async () => {
+  const user = await start(sample);
+  act(() => select(["free", "n"]));
+  await user.keyboard("l");
+  expect(screen.getByRole("toolbar", { name: "Selection" }).textContent).toContain(
+    "Arrow from Untitled photo to n",
+  );
+  const line = () => document.querySelector(".arrow-line")!.getAttribute("d");
+  const before = line();
+  act(() => useApp.setState({ board: putPhoto(board(), { ...board().photos.free!, width: 500 }) }));
+  expect(line()).not.toBe(before);
+});

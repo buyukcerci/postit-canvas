@@ -174,7 +174,7 @@ export function Canvas() {
     setStartSide(draggedSide.current);
   }, []);
 
-  // The end can be anywhere on a note, so the user does not have to aim at one of the dots.
+  // The end can be anywhere on a note or photo, so the user does not have to aim at one of the dots.
   const onConnectEnd: OnConnectEnd = useCallback(
     (event, { fromNode }) => {
       const from = draggedSide.current;
@@ -183,8 +183,8 @@ export function Canvas() {
       const { clientX: x, clientY: y } = "changedTouches" in event ? event.changedTouches[0]! : event;
       const id = nodeAt({ x, y });
       if (!fromNode || !id) return;
-      const note = useApp.getState().board.notes[id];
-      const to = note ? nearestSide(noteRect(note), screenToFlowPosition({ x, y })) : null;
+      const rect = rectOf(useApp.getState().board, id);
+      const to = rect ? nearestSide(rect, screenToFlowPosition({ x, y })) : null;
       connectNotes(fromNode.id, id, { from, to });
     },
     [screenToFlowPosition],
