@@ -593,27 +593,27 @@ check("an arrow is seen on a photo that covers its end, and the mouse finds the 
   await dragDot(page, "From", { x: 835, y: 350 });
   await giveFiles(page, "drop", [{ name: "a.jpg", bytes: await drawPicture(page, {}) }], { x: 850, y: 650 });
   await page.locator(".photo").waitFor();
-  await expectCount(page, ".photo-arrows", 0);
+  await expectCount(page, ".arrows-on-top", 0);
   await drag(page, { x: 850, y: 650 }, { x: 850, y: 350 });
   await page.getByText("Sticks to To").waitFor();
-  await expectCount(page, ".photo-arrows .arrow-head", 1);
+  await expectCount(page, ".arrows-on-top .arrow-head", 1);
 
   const head = page.locator(".react-flow__edge .arrow-head");
   const place = await head.boundingBox();
   const to = await note(page, "To").boundingBox();
   assert.ok(Math.abs(place.x + place.width + 5 - to.x) < 1, "it ends at the chosen dot");
-  assert.deepEqual(await page.locator(".photo-arrows .arrow-head").boundingBox(), place);
+  assert.deepEqual(await page.locator(".arrows-on-top .arrow-head").boundingBox(), place);
   const at = { x: place.x + place.width / 2, y: place.y + place.height / 2 };
   const found = (selector) =>
     page.evaluate(({ x, y, selector }) => Boolean(document.elementFromPoint(x, y)?.closest(selector)), { ...at, selector });
   assert.ok(await found(".photo"), "a click there is for the photo");
   // Only for this question the drawing takes part, to know what is on top.
-  await page.locator(".photo-arrows").evaluate((element) => (element.style.pointerEvents = "all"));
-  assert.ok(await found(".photo-arrows .arrow-head"), "the head is on top");
-  await page.locator(".photo-arrows").evaluate((element) => (element.style.pointerEvents = ""));
+  await page.locator(".arrows-on-top").evaluate((element) => (element.style.pointerEvents = "all"));
+  assert.ok(await found(".arrows-on-top .arrow-head"), "the head is on top");
+  await page.locator(".arrows-on-top").evaluate((element) => (element.style.pointerEvents = ""));
 
   await drag(page, at, { x: at.x, y: at.y + 260 });
-  await expectCount(page, ".photo-arrows", 0);
+  await expectCount(page, ".arrows-on-top", 0);
   assert.deepEqual(await head.boundingBox(), place);
 });
 

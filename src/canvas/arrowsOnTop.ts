@@ -1,18 +1,19 @@
-import { Boxes, overlaps, padded, union } from "../board/geometry";
+import { Boxes, overlaps, padded, spaceBetween, union } from "../board/geometry";
 import type { Point, Rect } from "../board/types";
-import { END_LENGTH } from "./arrowPath";
+import { END_LENGTH, isUnder } from "./arrowPath";
 import { pictureOf, type ArrowPicture } from "./arrowPicture";
 import type { CanvasEdge } from "./edges";
-import type { CanvasNode, PhotoNodeType } from "./nodes";
+import type { CanvasNode } from "./nodes";
 
 /*
  * Arrows lie under the notes and photos. A photo that sticks to a note can cover the dot
- * where an arrow ends, and then nobody could see where it leads. Such a photo draws the
- * arrow once more on itself. So the arrow is seen exactly where the photo covers it, and
- * the mouse still finds the photo there.
+ * where an arrow ends, and then nobody could see where it leads. The same happens when the
+ * two ends of an arrow touch or overlap. Whatever covers such an arrow draws it once more on
+ * itself. So the arrow is seen exactly where it was covered, and the mouse still finds the
+ * note or photo there. Everything else that lies over an arrow covers it.
  */
 
-export interface ArrowOnPhoto {
+export interface ArrowOnTop {
   id: string;
   selected: boolean;
   picture: ArrowPicture;
@@ -27,11 +28,11 @@ interface Known {
   picture: ArrowPicture;
 }
 
-/** Gives the same nodes, but photos have the arrows whose ends they cover. What has not changed keeps its identity. */
-export function createArrowsOnPhotosBuilder(): (nodes: CanvasNode[], edges: CanvasEdge[]) => CanvasNode[] {
+/** Gives the same nodes, but some have the arrows that are drawn on them. What has not changed keeps its identity. */
+export function createArrowsOnTopBuilder(): (nodes: CanvasNode[], edges: CanvasEdge[]) => CanvasNode[] {
   const pictures = new WeakMap<object, Known>();
-  const built = new WeakMap<CanvasNode, PhotoNodeType>();
-  let previous = new Map<string, ArrowOnPhoto[]>();
+  const built = new WeakMap<CanvasNode, CanvasNode>();
+  let previous = new Map<string, ArrowOnTop[]>();
 
   const draw = (data: NonNullable<CanvasEdge["data"]>, from: Rect, to: Rect): ArrowPicture => {
     const old = pictures.get(data);
@@ -42,24 +43,31 @@ export function createArrowsOnPhotosBuilder(): (nodes: CanvasNode[], edges: Canv
   };
 
   return (nodes, edges) => {
-    const covering = nodes.filter(
-      (node): node is PhotoNodeType => node.type === "photo" && node.data.photo.noteId !== null,
-    );
-    const next = new Map<string, ArrowOnPhoto[]>();
-    if (covering.length > 0 && edges.length > 0) {
+    const photos = nodes.filter((node) => node.type === "photo" && node.data.photo.noteId !== null);
+    const next = new Map<string, ArrowOnTop[]>();
+    if (edges.length > 0) {
       const rects = new Map(nodes.map((node) => [node.id, rectOfNode(node)]));
-      const nearPhotos = new Boxes(covering.map(({ id }) => padded(rects.get(id)!, END_REACH)));
+      const nearPhotos = new Boxes(photos.map(({ id }) => padded(rects.get(id)!, END_REACH)));
       for (const edge of edges) {
         const [from, to] = [rects.get(edge.source)!, rects.get(edge.target)!];
-        if (!nearPhotos.meet(from) && !nearPhotos.meet(to)) continue;
+        const isNearPhoto = nearPhotos.meet(from) || nearPhotos.meet(to);
+        // With space between them the ends cover nothing of their arrow.
+        const isApart = spaceBetween(from, to) > 0;
+        if (!isNearPhoto && isApart) continue;
         const picture = draw(edge.data!, from, to);
         const [start, end] = endsOf(picture.points);
-        for (const { id } of covering) {
+        // At its own dot an arrow only touches the note or photo.
+        const isCovering = (id: string) => {
           const rect = rects.get(id)!;
-          // At its own dot an arrow only touches a photo.
-          const isCovered =
-            (id !== edge.source && overlaps(start, rect)) || (id !== edge.target && overlaps(end, rect));
-          if (!isCovered) continue;
+          return (id !== edge.source && overlaps(start, rect)) || (id !== edge.target && overlaps(end, rect));
+        };
+        const ends = [edge.source, edge.target];
+        const covering = new Set(isNearPhoto ? photos.map(({ id }) => id).filter(isCovering) : []);
+        if (!isApart && (ends.some(isCovering) || isUnder(picture.points, [from, to]))) {
+          // Either may lie on the other one.
+          for (const id of ends) covering.add(id);
+        }
+        for (const id of covering) {
           const arrows = next.get(id) ?? [];
           next.set(id, arrows);
           arrows.push({ id: edge.id, selected: edge.selected ?? false, picture });
@@ -75,12 +83,12 @@ export function createArrowsOnPhotosBuilder(): (nodes: CanvasNode[], edges: Canv
 
     return nodes.map((node) => {
       const arrows = next.get(node.id);
-      if (!arrows || node.type !== "photo") return node;
+      if (!arrows) return node;
       const old = built.get(node);
       if (old?.data.arrows === arrows) return old;
-      const photo = { ...node, data: { ...node.data, arrows } };
-      built.set(node, photo);
-      return photo;
+      const drawn = { ...node, data: { ...node.data, arrows } } as CanvasNode;
+      built.set(node, drawn);
+      return drawn;
     });
   };
 }
@@ -105,7 +113,7 @@ function isSame(a: Rect, b: Rect): boolean {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
-function isSameList(a: ArrowOnPhoto[], b: ArrowOnPhoto[]): boolean {
+function isSameList(a: ArrowOnTop[], b: ArrowOnTop[]): boolean {
   return (
     a.length === b.length &&
     a.every(({ id, selected, picture }, index) => {

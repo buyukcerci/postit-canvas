@@ -5,14 +5,14 @@ import type { Photo } from "../board/types";
 import { endResize, resizePhoto, stopEditing, useApp, writePhotoTitle } from "../state/store";
 import { previewSides } from "../storage/pictures";
 import { Anchor } from "./Anchor";
-import { ArrowDrawing } from "./ArrowDrawing";
+import { CoveredArrows } from "./CoveredArrows";
 import { Dots } from "./Dots";
 import type { PhotoNodeType } from "./nodes";
 import { PhotoPicture } from "./PhotoPicture";
 
 export const PhotoNode = memo(function PhotoNode(props: NodeProps<PhotoNodeType>) {
-  const { data, selected, width, height, positionAbsoluteX: x, positionAbsoluteY: y } = props;
-  const { photo, editing, arrows } = data;
+  const { data, selected, width, height } = props;
+  const { photo, editing } = data;
   const [hovered, setHovered] = useState(false);
   // On a screen with small dots a photo needs more of them than its size on the canvas.
   const isLarge = useViewportStore(
@@ -39,15 +39,7 @@ export const PhotoNode = memo(function PhotoNode(props: NodeProps<PhotoNodeType>
           </figcaption>
         )}
       </figure>
-      {arrows && (
-        <svg className="photo-arrows" viewBox={`${x} ${y} ${width} ${height}`} aria-hidden>
-          {arrows.map(({ id, selected, picture }) => (
-            <g key={id} className={selected ? "is-selected" : undefined}>
-              <ArrowDrawing {...picture} />
-            </g>
-          ))}
-        </svg>
-      )}
+      <CoveredArrows {...props} />
       {hovered && !editing && <Dots />}
       {(hovered || selected) && !editing && <Corner photo={photo} />}
     </div>

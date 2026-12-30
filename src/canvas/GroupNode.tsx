@@ -4,37 +4,41 @@ import { groupName } from "../board/groups";
 import type { Group } from "../board/types";
 import { renameGroup, stopEditing, toggleCollapsed } from "../state/store";
 import { Anchor } from "./Anchor";
+import { CoveredArrows } from "./CoveredArrows";
 import type { GroupNodeType } from "./nodes";
 
-export const GroupNode = memo(function GroupNode({ data }: NodeProps<GroupNodeType>) {
-  const { group, count, renaming, isTarget } = data;
+export const GroupNode = memo(function GroupNode(props: NodeProps<GroupNodeType>) {
+  const { group, count, renaming, isTarget } = props.data;
   const classes = ["group", group.collapsed && "is-collapsed", isTarget && "is-target"];
   return (
-    <section className={classes.filter(Boolean).join(" ")}>
-      {group.collapsed && <Anchor />}
-      <header className="group-header" style={{ pointerEvents: "all" }}>
-        <button
-          className="group-toggle nodrag"
-          aria-expanded={!group.collapsed}
-          aria-label={`${group.collapsed ? "Expand" : "Collapse"} ${groupName(group)}`}
-          title={group.collapsed ? "Expand" : "Collapse"}
-          onClick={(event) => {
-            event.stopPropagation();
-            toggleCollapsed(group.id);
-          }}
-        >
-          <svg viewBox="0 0 12 12" aria-hidden>
-            <path d={group.collapsed ? "M4 2l4 4-4 4" : "M2 4l4 4 4-4"} />
-          </svg>
-        </button>
-        {renaming ? (
-          <NameInput group={group} />
-        ) : (
-          <h3 title={groupName(group)}>{groupName(group)}</h3>
-        )}
-        <span className="group-count">{count}</span>
-      </header>
-    </section>
+    <>
+      <section className={classes.filter(Boolean).join(" ")}>
+        {group.collapsed && <Anchor />}
+        <header className="group-header" style={{ pointerEvents: "all" }}>
+          <button
+            className="group-toggle nodrag"
+            aria-expanded={!group.collapsed}
+            aria-label={`${group.collapsed ? "Expand" : "Collapse"} ${groupName(group)}`}
+            title={group.collapsed ? "Expand" : "Collapse"}
+            onClick={(event) => {
+              event.stopPropagation();
+              toggleCollapsed(group.id);
+            }}
+          >
+            <svg viewBox="0 0 12 12" aria-hidden>
+              <path d={group.collapsed ? "M4 2l4 4-4 4" : "M2 4l4 4 4-4"} />
+            </svg>
+          </button>
+          {renaming ? (
+            <NameInput group={group} />
+          ) : (
+            <h3 title={groupName(group)}>{groupName(group)}</h3>
+          )}
+          <span className="group-count">{count}</span>
+        </header>
+      </section>
+      <CoveredArrows {...props} />
+    </>
   );
 });
 

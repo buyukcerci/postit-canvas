@@ -2,13 +2,14 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { App } from "../App";
 import { connect, createNote, putNote } from "../board/board";
+import { changeGroup, createGroup } from "../board/groups";
 import { createPhoto, photoSize, putPhoto, stick } from "../board/photos";
 import { emptyBoard, type Board, type Side } from "../board/types";
-import { useApp } from "../state/store";
+import { startEditing, stopEditing, useApp } from "../state/store";
 import { openBoard } from "../storage/session";
 import { fakeBackend } from "../test/backend";
 import { drag } from "../test/drag";
-import { createArrowsOnPhotosBuilder } from "./arrowsOnPhotos";
+import { createArrowsOnTopBuilder } from "./arrowsOnTop";
 import { createEdgeBuilder } from "./edges";
 import { createNodeBuilder } from "./nodes";
 
@@ -33,10 +34,59 @@ function boardWith(photo: { x: number; y: number; noteId?: string | null }, toSi
 /** The arrows that are drawn on the photo. */
 function drawnOn(board: Board, selection: string[] = [], photo = "p"): string[] {
   const input = { board, selection: new Set(selection), editing: null, dragged: new Map() };
-  const nodes = createArrowsOnPhotosBuilder()(createNodeBuilder()(input), createEdgeBuilder()(input));
+  const nodes = createArrowsOnTopBuilder()(createNodeBuilder()(input), createEdgeBuilder()(input));
   const node = nodes.find(({ id }) => id === photo)!;
-  return node.type === "photo" ? (node.data.arrows ?? []).map(({ id }) => id) : [];
+  return (node.data.arrows ?? []).map(({ id }) => id);
 }
+
+/** Two notes with an arrow from the right dot of "a" to the left one of "b", or to other sides. */
+function twoNotes(x: number, y: number, from: Side | null = "right", to: Side | null = "left"): Board {
+  const board = putNote(putNote(emptyBoard, createNote("a", { x: 0, y: 0 }, 1)), createNote("b", { x, y }, 1));
+  return connect(board, "arrow", "a", "b", from, to);
+}
+
+test.each<[string, Board, boolean]>([
+  ["b covers the start", twoNotes(200, -50, "right", "right"), true],
+  ["a covers the end", twoNotes(200, 50, "top", "left"), true],
+  ["the dots lie on each other", twoNotes(240, 0), true],
+  ["the line would run between the two edges", twoNotes(240, 90), true],
+  ["they touch, and the arrow goes around", twoNotes(240, 0, null, null), false],
+  ["they overlap away from the dots", twoNotes(200, 150, "top", "bottom"), false],
+  // With space between them all is as it was, also where the head is longer than the space.
+  ["there is little space between them", twoNotes(248, 0), false],
+  ["there is space between them", twoNotes(500, 0), false],
+])("an arrow is drawn on its two notes when %s: %#", (_, board, isDrawn) => {
+  const arrows = isDrawn ? ["arrow"] : [];
+  expect([drawnOn(board, [], "a"), drawnOn(board, [], "b")]).toEqual([arrows, arrows]);
+});
+
+test("other notes over the arrow cover it, and the card of a collapsed group has it drawn on it", () => {
+  let board = putNote(twoNotes(200, -50, "right", "right"), createNote("c", { x: 210, y: -40 }, 1));
+  expect(drawnOn(board, [], "c")).toEqual([]);
+  // The card begins at 82, 160, on the lower dot of the note.
+  board = createGroup(twoNotes(100, 200, "bottom", null), "g", "Group", ["b"]);
+  board = changeGroup(board, "g", { collapsed: true });
+  expect(drawnOn(board, [], "g")).toEqual(["arrow"]);
+  expect(drawnOn(board, [], "a")).toEqual(["arrow"]);
+});
+
+test("the drawing on a note leaves the mouse alone, and is away while the note is written", async () => {
+  await open(twoNotes(200, -50, "right", "right"));
+  const onNote = () => nodeOf("b").querySelector(".arrows-on-top");
+  expect(onNote()!.querySelector(".arrow-line")!.getAttribute("d")).toBe(
+    document.querySelector(".react-flow__edge .arrow-line")!.getAttribute("d"),
+  );
+  expect(onNote()!.getAttribute("viewBox")).toBe("200 -50 240 200");
+  fireEvent.click(nodeOf("b").querySelector(".note")!);
+  expect([...useApp.getState().selection]).toEqual(["b"]);
+  act(() => startEditing("b", "body"));
+  expect(onNote()).toBeNull();
+  act(stopEditing);
+  expect(onNote()).toBeTruthy();
+  // Apart from each other the two have nothing drawn on them.
+  drag(nodeOf("b"), { x: 300, y: 50 }, { x: 800, y: 150 });
+  expect(onNote()).toBeNull();
+});
 
 test("a photo that covers the end of an arrow has it drawn on it, and no other photo has", () => {
   expect(drawnOn(boardWith({ x: 400, y: 150 }))).toEqual(["arrow"]);
@@ -59,7 +109,7 @@ test("an arrow to the photo itself is not drawn on it, unless it covers the othe
 
 test("the arrow on the photo is the same one, looks selected with it, and leaves the mouse alone", async () => {
   await open(boardWith({ x: 400, y: 150 }));
-  const onPhoto = () => nodeOf("p").querySelector(".photo-arrows")!;
+  const onPhoto = () => nodeOf("p").querySelector(".arrows-on-top")!;
   const line = () => onPhoto().querySelector(".arrow-line")!.getAttribute("d");
   const edge = () => document.querySelector(".react-flow__edge .arrow-line")!.getAttribute("d");
   expect(line()).toBe(edge());
@@ -77,12 +127,12 @@ test("the arrow on the photo is the same one, looks selected with it, and leaves
   drag(nodeOf("b"), { x: 720, y: 110 }, { x: 760, y: 190 });
   expect(line()).toBe(edge());
   drag(nodeOf("p"), { x: 500, y: 300 }, { x: 900, y: 700 });
-  expect(nodeOf("p").querySelector(".photo-arrows")).toBeNull();
+  expect(nodeOf("p").querySelector(".arrows-on-top")).toBeNull();
 });
 
 test("a photo whose arrows have not changed keeps its identity", () => {
   const board = boardWith({ x: 400, y: 150 });
-  const [buildNodes, buildEdges, build] = [createNodeBuilder(), createEdgeBuilder(), createArrowsOnPhotosBuilder()];
+  const [buildNodes, buildEdges, build] = [createNodeBuilder(), createEdgeBuilder(), createArrowsOnTopBuilder()];
   const photoWith = (selection: string[]) => {
     const input = { board, selection: new Set(selection), editing: null, dragged: new Map() };
     return build(buildNodes(input), buildEdges(input)).find(({ id }) => id === "p");

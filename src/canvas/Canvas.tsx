@@ -26,7 +26,7 @@ import {
   useApp,
 } from "../state/store";
 import { ArrowEdge } from "./ArrowEdge";
-import { createArrowsOnPhotosBuilder } from "./arrowsOnPhotos";
+import { createArrowsOnTopBuilder } from "./arrowsOnTop";
 import { createEdgeBuilder, type CanvasEdge } from "./edges";
 import { GroupNode } from "./GroupNode";
 import { NewArrow, StartSide } from "./NewArrow";
@@ -96,7 +96,7 @@ export function Canvas() {
   const [buildNodes] = useState(createNodeBuilder);
   const [buildEdges] = useState(createEdgeBuilder);
   const [buildOuterEdges] = useState(createOuterEdgeBuilder);
-  const [addArrowsOnPhotos] = useState(createArrowsOnPhotosBuilder);
+  const [addArrowsOnTop] = useState(createArrowsOnTopBuilder);
   const { startSide, onConnectStart, onConnectEnd } = useNewArrow();
   const [defaultViewport] = useState(loadViewport);
   const { screenToFlowPosition } = useReactFlow();
@@ -112,8 +112,8 @@ export function Canvas() {
   const edges = useMemo(() => buildEdges({ board, selection }), [buildEdges, board, selection]);
 
   const flowNodes = useMemo(
-    () => [...addArrowsOnPhotos(nodes, edges), everywhere],
-    [addArrowsOnPhotos, nodes, edges],
+    () => [...addArrowsOnTop(nodes, edges), everywhere],
+    [addArrowsOnTop, nodes, edges],
   );
   const boxes = useMemo(() => arrowBoxes(nodes, edges), [nodes, edges]);
   const outer = useViewportStore(useShallow((view) => findOuterArrows(boxes, view)));

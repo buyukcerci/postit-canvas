@@ -554,15 +554,15 @@ input.photo-title {
   content: "";
 }
 
-/* The arrows whose ends the photo covers. The mouse goes through them to the photo. */
-.photo-arrows {
+/* The arrows that a note or photo covers. The mouse goes through them to it. */
+.arrows-on-top {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
   pointer-events: none;
-  /* A thin edge in the colour of the canvas, because a picture can have any colour. */
+  /* A thin edge in the colour of the canvas, because a picture can have any colour and a text any place. */
   filter: drop-shadow(0 0 1px var(--canvas)) drop-shadow(0 0 1px var(--canvas));
 }
 
@@ -901,19 +901,19 @@ dialog::backdrop {
   fill: var(--xy-connectionline-stroke);
 }
 
-.photo-arrows .is-selected {
+.arrows-on-top .is-selected {
   --xy-edge-stroke: var(--accent);
 }
 
 .react-flow__edge.selected .arrow-line,
 .react-flow__edge:focus-visible .arrow-line,
-.photo-arrows .is-selected .arrow-line {
+.arrows-on-top .is-selected .arrow-line {
   stroke-width: 3;
 }
 
 .react-flow__edge.selected .arrow-head,
 .react-flow__edge:focus .arrow-head,
-.photo-arrows .is-selected .arrow-head {
+.arrows-on-top .is-selected .arrow-head {
   fill: var(--accent);
 }
 

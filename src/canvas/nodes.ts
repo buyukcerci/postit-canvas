@@ -12,16 +12,18 @@ import {
   type AppState,
   type EditField,
 } from "../state/store";
-import type { ArrowOnPhoto } from "./arrowsOnPhotos";
+import type { ArrowOnTop } from "./arrowsOnTop";
 
-export type NoteNodeData = {
+/** Drawn on it because it covers their ends, see arrowsOnTop.ts. */
+type WithArrows = { arrows?: ArrowOnTop[] };
+export type NoteNodeData = WithArrows & {
   note: Note;
   editing: EditField | null;
   /** A photo is being dragged over it and would stick to it. */
   isTarget: boolean;
 };
 export type NoteNodeType = Node<NoteNodeData, "note">;
-export type GroupNodeData = {
+export type GroupNodeData = WithArrows & {
   group: Group;
   /** How many notes and photos are in it, in words. */
   count: string;
@@ -30,13 +32,11 @@ export type GroupNodeData = {
   isTarget: boolean;
 };
 export type GroupNodeType = Node<GroupNodeData, "noteGroup">;
-export type PhotoNodeData = {
+export type PhotoNodeData = WithArrows & {
   photo: Photo;
   editing: boolean;
   /** The note below it is being written, so the photo makes way for the text. */
   isAside: boolean;
-  /** Drawn on it because it covers their ends. */
-  arrows?: ArrowOnPhoto[];
 };
 export type PhotoNodeType = Node<PhotoNodeData, "photo">;
 export type CanvasNode = NoteNodeType | GroupNodeType | PhotoNodeType;

@@ -3,15 +3,18 @@ import { memo, useEffect, useState } from "react";
 import { NoteEditor } from "./NoteEditor";
 import { NoteText } from "./NoteText";
 import { Anchor } from "./Anchor";
+import { CoveredArrows } from "./CoveredArrows";
 import { Dots } from "./Dots";
 import type { NoteNodeType } from "./nodes";
 
-export const NoteNode = memo(function NoteNode({ data, selected }: NodeProps<NoteNodeType>) {
+export const NoteNode = memo(function NoteNode(props: NodeProps<NoteNodeType>) {
+  const { data, selected } = props;
   const { note, editing, isTarget } = data;
   const [hovered, setHovered] = useState(false);
   // The editor replaces the element, and then the browser never says that the mouse has left it.
   useEffect(() => setHovered(false), [editing]);
   if (editing) {
+    // Nothing is drawn over the text while it is written.
     return (
       <>
         <Anchor />
@@ -44,6 +47,7 @@ export const NoteNode = memo(function NoteNode({ data, selected }: NodeProps<Not
           </ul>
         )}
       </article>
+      <CoveredArrows {...props} />
       {hovered && <Dots />}
     </div>
   );

@@ -181,6 +181,27 @@ describe("a side that nobody has chosen, when the boxes overlap", () => {
     expect(found).toBeGreaterThan(500);
   });
 
+  test.each<[string, Rect]>([
+    ["side by side", noteRect({ x: 240, y: 0 })],
+    ["side by side, one lower", noteRect({ x: -240, y: 70 })],
+    ["one above the other", noteRect({ x: 0, y: 200 })],
+    ["one above the other, moved sideways", noteRect({ x: 130, y: -200 })],
+    ["at a corner", noteRect({ x: 240, y: 200 })],
+    ["with a card", { x: 240, y: 66, ...COLLAPSED_SIZE }],
+  ])("it is free as well when they touch %s, and the line goes around them", (_, b) => {
+    for (const [from, to] of [[null, null], ...sides.flatMap((s) => [[s, null], [null, s]])] as [Side | null, Side | null][]) {
+      const starts = openDots(a, from, b);
+      const ends = openDots(b, to, a);
+      if (starts.length === 0 || ends.length === 0) continue;
+      const points = routeArrow({ rect: a, side: from }, { rect: b, side: to });
+      expect(starts.some((dot) => near(dot, points[0]!) <= 5), `${from} to ${to}`).toBe(true);
+      expect(ends.some((dot) => near(dot, points.at(-1)!) <= 5), `${from} to ${to}`).toBe(true);
+      for (const place of placesOn(drawLine(points))) {
+        expect(Math.min(awayFrom(a, place), awayFrom(b, place)), `${from} to ${to}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
   test("a line that is in sight already keeps its sides", () => {
     // The right dot is free, and it is the one that faces the other note.
     const points = routeArrow({ rect: a, side: null }, { rect: noteRect({ x: 200, y: 150 }), side: "right" });
@@ -194,6 +215,38 @@ describe("a side that nobody has chosen, when the boxes overlap", () => {
         routeArrow({ rect: a, side: facing[0] }, { rect: b, side: facing[1] }),
       );
     }
+  });
+});
+
+describe("chosen dots that lie on each other", () => {
+  const route = (b: Rect, from: Side, to: Side) => routeArrow({ rect: a, side: from }, { rect: b, side: to });
+
+  test("have a short line through them, out of the one note and into the other", () => {
+    expect(route(noteRect({ x: 240, y: 0 }), "right", "left")).toEqual([{ x: 222, y: 100 }, { x: 240, y: 100 }, { x: 258, y: 100 }]);
+    expect(route(noteRect({ x: 0, y: -200 }), "top", "bottom")).toEqual([{ x: 120, y: 18 }, { x: 120, y: 0 }, { x: 120, y: -18 }]);
+    // The upper dot of the other note is the right one of the first, so the line has a corner.
+    const [start, corner, end] = route(noteRect({ x: 117, y: 96 }), "right", "top");
+    expect(corner).toEqual({ x: 238.5, y: 98 });
+    expect([start!.y, end!.x]).toEqual([100, 237]);
+    expect(start!.x).toBeLessThan(222);
+    expect(end!.y).toBeGreaterThan(114);
+    // On the same side it comes from outside.
+    expect(route(noteRect({ x: -10, y: 0 }), "right", "right")).toEqual([{ x: 263, y: 100 }, { x: 235, y: 100 }, { x: 207, y: 100 }]);
+  });
+
+  test("also when they only almost do, and it always points into the other note", () => {
+    for (const [x, y] of [[230, 0], [220, 5], [240, 20], [236, -12]] as const) {
+      const b = noteRect({ x, y });
+      const points = route(b, "right", "left");
+      expect(near(points[0]!, points.at(-1)!), `${x}, ${y}`).toBeGreaterThanOrEqual(36);
+      expect(points[0]!.x).toBeLessThan(240);
+      expect(points.at(-1)!.x).toBeGreaterThan(x);
+      expect(points.at(-1)!.x).toBeGreaterThan(points[0]!.x);
+    }
+  });
+
+  test("dots that lie apart keep the straight line between them", () => {
+    expect(route(noteRect({ x: 140, y: 0 }), "right", "left")).toEqual([{ x: 240, y: 100 }, { x: 140, y: 100 }]);
   });
 });
 

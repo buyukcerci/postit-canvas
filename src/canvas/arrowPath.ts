@@ -12,6 +12,8 @@ const HEAD_WIDTH = 11;
 export const END_LENGTH = HEAD_LENGTH;
 /** A click this far beside the thin line still counts, see .arrow-target in styles.css. */
 const CLICK_REACH = 9;
+/** How far the short line through two dots that lie on each other goes into each note. */
+const THROUGH = 18;
 /** How far an arrow can reach out of the box around its two ends, with the number on it. */
 export const LINE_REACH = MARGIN + CLICK_REACH + 3;
 
@@ -26,6 +28,7 @@ type Sides = [from: Side, to: Side];
 /**
  * The corners of an arrow, from its start to its end. It leaves and meets the
  * notes at a right angle and goes around both of them where they are in the way.
+ * Where a chosen dot cannot be reached, it lies on the notes, see arrowsOnTop.ts.
  */
 export function routeArrow(from: ArrowEnd, to: ArrowEnd): Point[] {
   const space = spaceBetween(from.rect, to.rect);
@@ -36,24 +39,40 @@ export function routeArrow(from: ArrowEnd, to: ArrowEnd): Point[] {
 
   let sides = facingSides(from, to, room);
   let way: Point[] | null = null;
-  if (space < 0) {
+  if (space <= 0) {
     const ways = openSides(from, to, sides).map((sides) => ({ sides, way: findWay(sides) }));
     for (const other of ways) {
       if (!other.way || (way && lengthOf(way) <= lengthOf(other.way))) continue;
       ({ sides, way } = other);
     }
-  } else if (space > 0 || from.side || to.side) {
+  } else {
     way = findWay(sides);
   }
   const startDot = dotOf(from.rect, sides[0]);
   const endDot = dotOf(to.rect, sides[1]);
   // A dot under the other note cannot be reached.
-  if (!way) return [startDot, endDot];
+  if (!way) {
+    // The mouse, while an arrow is dragged, has no size and nothing to go into.
+    const isShort = distance(startDot, endDot) < 2 * HEAD_LENGTH && to.rect.width > 0;
+    return isShort ? wayThrough(from.rect, sides[0], to.rect, sides[1]) : [startDot, endDot];
+  }
 
   const tip = (dot: Point, next: Point) =>
     towards(dot, next, Math.min(GAP, distance(dot, next) / 2));
   const points = [tip(startDot, way[0]!), ...way, tip(endDot, way.at(-1)!)];
   return points.filter((point, index) => index === 0 || distance(point, points[index - 1]!) > 0.01);
+}
+
+/** For dots that lie on each other: out of the one note and into the other, through both dots. */
+function wayThrough(a: Rect, aSide: Side, b: Rect, bSide: Side): Point[] {
+  const [start, end] = [dotOf(a, aSide), dotOf(b, bSide)];
+  const reach = THROUGH + distance(start, end) / 2;
+  // On the same side the inside of both is the same, so it comes from outside.
+  return [
+    dotOf(a, aSide, aSide === bSide ? reach : -reach),
+    { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 },
+    dotOf(b, bSide, -reach),
+  ];
 }
 
 function findDirectWay(a: Rect, aSide: Side, b: Rect, bSide: Side, room: number): Point[] | null {
@@ -173,6 +192,12 @@ function shortestWay(start: Point, end: Point, boxes: Rect[]): Point[] {
     }
   }
   return [start, end];
+}
+
+/** Whether the notes would hide a part of the line, which lies under them. Close along an edge counts as well. */
+export function isUnder(points: Point[], rects: Rect[]): boolean {
+  const boxes = rects.map((rect) => grow(rect, 1));
+  return points.some((point, index) => index > 0 && !isFree(points[index - 1]!, point, boxes));
 }
 
 /** Whether the straight line between two points stays out of the boxes. It may run along their edges. */
