@@ -1,9 +1,12 @@
-import { mouseTips, shortcuts } from "./useShortcuts";
+import { formats, mouseTips, shortcuts } from "./useShortcuts";
 
 const ID = "help";
 
 export function openHelp(): void {
-  document.querySelector<HTMLDialogElement>(`#${ID}`)?.showModal();
+  const dialog = document.querySelector<HTMLDialogElement>(`#${ID}`);
+  dialog?.showModal();
+  // The button at the end has the focus, and the list is longer than most windows.
+  dialog?.scrollTo?.(0, 0);
 }
 
 export function Help() {
@@ -20,6 +23,8 @@ export function Help() {
       <div className="help-content">
         <h2>Keyboard</h2>
         <Rows rows={shortcuts} />
+        <h2>Formatted text</h2>
+        <Rows rows={formats} />
         <h2>Mouse</h2>
         <Rows rows={mouseTips} />
         <form method="dialog">

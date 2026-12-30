@@ -44,6 +44,16 @@ export const shortcuts: [keys: string, action: string][] = [
   ["?", "Show this list"],
 ];
 
+/** What board/markup.ts reads in the text of a note. */
+export const formats: [signs: string, look: string][] = [
+  ["# Text", "Heading, with ## and ### for smaller ones"],
+  ["**text**", "Bold"],
+  ["*text* or _text_", "Italic"],
+  ["~~text~~", "Strikethrough"],
+  ["- text", "Item of a list"],
+  ["- [ ] text", "Item of a checklist, and - [x] for a ticked one"],
+];
+
 export const mouseTips: [gesture: string, action: string][] = [
   ["Double-click the canvas", "New note at that place"],
   ["Double-click a note", "Write in it"],

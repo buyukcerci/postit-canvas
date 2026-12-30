@@ -1,6 +1,7 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { memo, useEffect, useState } from "react";
 import { NoteEditor } from "./NoteEditor";
+import { NoteText } from "./NoteText";
 import { Anchor } from "./Anchor";
 import { CENTER, type NoteNodeType } from "./nodes";
 
@@ -31,7 +32,9 @@ export const NoteNode = memo(function NoteNode({ data, selected }: NodeProps<Not
           {note.title.trim() || "Untitled"}
         </h3>
         {/* The wheel scrolls the text of a selected note and zooms the canvas otherwise. */}
-        <div className={selected ? "note-body nowheel" : "note-body"}>{note.body}</div>
+        <div className={selected ? "note-body nowheel" : "note-body"}>
+          <NoteText id={note.id} body={note.body} />
+        </div>
         {note.tags.length > 0 && (
           <ul className="note-tags">
             {note.tags.map((tag) => (

@@ -20,6 +20,21 @@ Built with [Tauri 2](https://tauri.app), React and [React Flow](https://reactflo
 | `npm run measure` | Windows only: measures the time between frames with 1,000 notes in the release app, in a visible window |
 | `npm run tauri build` | Builds the release app and its installer, on Windows in `src-tauri/target/release/bundle/nsis` |
 
+## Formatted text
+
+The text of a note can have six formats, written with a few signs of Markdown:
+
+| Write | To get |
+| --- | --- |
+| `# text` at the start of a line, also `##` and `###` | a heading |
+| `**text**` | bold text |
+| `*text*` or `_text_` | italic text |
+| `~~text~~` | struck text |
+| `- item` or `* item` | a list |
+| `- [ ] item` and `- [x] item` | a checklist |
+
+The signs are visible while you write, and the note shows the finished look afterwards. Everything else, such as links, HTML and numbered lines, is shown as it was typed. The notes file holds the text with its signs, so nothing changes in it. Titles and tags are plain text.
+
 ## Where the notes are
 
 Everything is in one file, `board.json`, in the app's data folder. On Windows that is `%APPDATA%\app.postitcanvas.desktop`. The app saves by itself, shortly after every change.
