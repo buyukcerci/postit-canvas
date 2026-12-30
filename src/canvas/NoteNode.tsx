@@ -7,7 +7,7 @@ import { Dots } from "./Dots";
 import type { NoteNodeType } from "./nodes";
 
 export const NoteNode = memo(function NoteNode({ data, selected }: NodeProps<NoteNodeType>) {
-  const { note, editing } = data;
+  const { note, editing, isTarget } = data;
   const [hovered, setHovered] = useState(false);
   // The editor replaces the element, and then the browser never says that the mouse has left it.
   useEffect(() => setHovered(false), [editing]);
@@ -26,7 +26,7 @@ export const NoteNode = memo(function NoteNode({ data, selected }: NodeProps<Not
       onMouseLeave={() => setHovered(false)}
     >
       <Anchor />
-      <article className="note">
+      <article className={isTarget ? "note is-target" : "note"}>
         <h3 className={note.title.trim() ? "note-title" : "note-title is-empty"}>
           {note.title.trim() || "Untitled"}
         </h3>

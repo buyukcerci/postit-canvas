@@ -7,7 +7,8 @@ import { rectOf } from "./board/cards";
 import { changeGroup, createGroup } from "./board/groups";
 import { createPhoto, putPhoto, stick } from "./board/photos";
 import { emptyBoard, type Board } from "./board/types";
-import { deleteSelection, select, undo, useApp } from "./state/store";
+import { createNodeBuilder } from "./canvas/nodes";
+import { deleteSelection, nudge, select, undo, useApp } from "./state/store";
 import { addFiles } from "./storage/photos";
 import { openBoard } from "./storage/session";
 import { fakeBackend } from "./test/backend";
@@ -311,4 +312,93 @@ test("photos are connected like notes, and the arrow follows the size", async ()
   const before = line();
   act(() => useApp.setState({ board: putPhoto(board(), { ...board().photos.free!, width: 500 }) }));
   expect(line()).not.toBe(before);
+});
+
+test("the note that a dragged photo would stick to is marked", async () => {
+  await start(sample);
+  const buildNodes = createNodeBuilder();
+  const targets = (x: number) => {
+    const dragged = new Map([["free", { x, y: 100 }]]);
+    const nodes = buildNodes({ board: sample, selection: new Set(), editing: null, dragged });
+    return nodes.filter(({ type, data }) => type === "note" && "isTarget" in data && data.isTarget);
+  };
+  expect(targets(200).map(({ id }) => id)).toEqual(["n"]);
+  expect(targets(700)).toEqual([]);
+});
+
+test("deleting the note takes its photo along, and both come back in one step", async () => {
+  const user = await start(sample);
+  act(() => {
+    select(["n"]);
+    deleteSelection();
+  });
+  expect(Object.keys(board().photos)).toEqual(["free"]);
+  await user.click(screen.getByRole("button", { name: "Restore n", hidden: true }));
+  expect(board().photos.on).toEqual(sample.photos.on);
+  act(undo);
+  expect(Object.keys(board().photos)).toEqual(["free"]);
+});
+
+test("a checklist beside a photo is ticked and the text is written as before", async () => {
+  const listed = putNote(sample, { ...sample.notes.n!, body: "- [ ] süt" });
+  const user = await start(listed);
+  fireEvent.click(screen.getByRole("checkbox", { name: "süt" }));
+  expect(board().notes.n!.body).toBe("- [x] süt");
+  fireEvent.doubleClick(nodeOf("n").querySelector(".note-body")!);
+  await user.keyboard("!{Escape}");
+  expect(board().notes.n!.body).toBe("- [x] süt!");
+  expect(board().photos.on).toBe(sample.photos.on);
+});
+
+test("arrow keys move a photo on its note, and off it when it no longer touches it", async () => {
+  await start(sample);
+  act(() => nudge(new Map([["on", { x: 160, y: 160 }]])));
+  expect(board().photos.on!.noteId).toBe("n");
+  act(() => nudge(new Map([["on", { x: 345, y: 160 }]])));
+  expect(board().photos.on).toMatchObject({ x: 345, y: 160, noteId: null });
+});
+
+/** Drags a group by its name, and tells which notes were marked before the mouse was let go. */
+function dragGroup(id: string, way: { x: number; y: number }): number {
+  let marked = -1;
+  const look = () => (marked = document.querySelectorAll(".note.is-target").length);
+  window.addEventListener("mouseup", look, { capture: true, once: true });
+  // The first five pixels only start the drag.
+  drag(nodeOf(id).querySelector("h3")!, { x: 10, y: 10 }, { x: 15 + way.x, y: 10 + way.y });
+  return marked;
+}
+
+test.each([
+  ["a collapsed group", ["free", "m"], true],
+  ["an open group", ["free", "m"], false],
+  ["a collapsed group of one photo", ["free"], true],
+  ["an open group of one photo", ["free"], false],
+])("%s that is dragged over a note keeps its photo", async (_, members, collapsed) => {
+  const content = createGroup(putNote(sample, note("m", 700, 900)), "g", "Trip", members);
+  await start(changeGroup(content, "g", { collapsed }));
+  const { x, y } = rectOf(board(), "free")!;
+  // The photo ends at 160, 120 and so on note "n".
+  expect(dragGroup("g", { x: 160 - x, y: 120 - y })).toBe(0);
+  const after = rectOf(board(), "free")!;
+  expect(after.x).toBeLessThan(200);
+  expect(board().photos.free).toMatchObject({ noteId: null, groupId: "g" });
+  expect(board().groups.g).toMatchObject({ name: "Trip", collapsed });
+  expect(document.querySelector(".toast")).toBeNull();
+});
+
+test("dragged together with a group, a photo outside of it sticks and the one in it stays", async () => {
+  let content = createGroup(putPhoto(sample, photo("in", 700, 500)), "g", "Trip", ["in"]);
+  content = putNote(content, note("m", 100, 500));
+  await start(content);
+  act(() => select(["g", "free"]));
+  expect(dragGroup("g", { x: -560, y: 0 })).toBe(1);
+  expect(board().photos.free!.noteId).toBe("n");
+  expect(board().photos.in).toMatchObject({ noteId: null, groupId: "g" });
+});
+
+test("a photo that is dragged out of a group onto a note sticks to it", async () => {
+  await start(createGroup(putNote(sample, note("m", 700, 900)), "g", "Trip", ["free", "m"]));
+  const { x, y } = rectOf(board(), "free")!;
+  drag(nodeOf("free"), { x: 750, y: 150 }, { x: 915 - x, y: 270 - y });
+  expect(board().photos.free).toMatchObject({ noteId: "n", groupId: null });
 });

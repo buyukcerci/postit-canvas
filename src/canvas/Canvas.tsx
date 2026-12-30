@@ -42,7 +42,12 @@ import { loadViewport, MAX_ZOOM, MIN_ZOOM, saveViewport } from "./viewport";
 
 const nodeTypes = { note: NoteNode, noteGroup: GroupNode, photo: PhotoNode };
 const edgeTypes = { arrow: ArrowEdge };
-const noDrag: DragPositions = new Map();
+/** What is on the move: where everything is now, and the groups that move as a whole. */
+interface Drag {
+  positions: DragPositions;
+  groups: ReadonlySet<string>;
+}
+const noDrag: Drag = { positions: new Map(), groups: new Set() };
 const multiSelectKeys = ["Control", "Meta", "Shift"];
 // The project asks for this link only from commercial users; the credit is in the README.
 const proOptions = { hideAttribution: true };
@@ -51,7 +56,7 @@ const proOptions = { hideAttribution: true };
  * React Flow moves notes, photos and groups. For the board, moving a group is moving
  * what is in it. Whole numbers keep the file readable and the frames sharp.
  */
-function itemPositions(board: Board, moved: Map<string, Point>): Map<string, Point> {
+function findDrag(board: Board, moved: Map<string, Point>): Drag {
   const positions = new Map<string, Point>();
   const frames = groupFrames(board);
   for (const [id, to] of moved) {
@@ -65,7 +70,7 @@ function itemPositions(board: Board, moved: Map<string, Point>): Map<string, Poi
     }
   }
   for (const [id, to] of moved) if (itemOf(board, id)) positions.set(id, rounded(to.x, to.y));
-  return positions;
+  return { positions, groups: new Set([...moved.keys()].filter((id) => board.groups[id])) };
 }
 
 function rounded(x: number, y: number): Point {
@@ -87,7 +92,7 @@ export function Canvas() {
   const selection = useApp((state) => state.selection);
   const editing = useApp((state) => state.editing);
   const movedGroups = useApp((state) => state.movedGroups);
-  const [dragged, setDragged] = useState(noDrag);
+  const [drag, setDrag] = useState(noDrag);
   const isDragging = useRef(false);
   const [buildNodes] = useState(createNodeBuilder);
   const [buildEdges] = useState(createEdgeBuilder);
@@ -101,8 +106,9 @@ export function Canvas() {
   const files = useFiles();
 
   const nodes = useMemo(
-    () => buildNodes({ board, selection, editing, dragged }),
-    [buildNodes, board, selection, editing, dragged],
+    () =>
+      buildNodes({ board, selection, editing, dragged: drag.positions, draggedGroups: drag.groups }),
+    [buildNodes, board, selection, editing, drag],
   );
 
   const edges = useMemo(() => buildEdges({ board, selection }), [buildEdges, board, selection]);
@@ -151,16 +157,16 @@ export function Canvas() {
       dragging ||= change.dragging ?? false;
     }
     if (moved.size === 0) return;
-    const positions = itemPositions(useApp.getState().board, moved);
+    const drag = findDrag(useApp.getState().board, moved);
     if (dragging) {
       isDragging.current = true;
-      setDragged(positions);
+      setDrag(drag);
     } else {
       // Without a drag before it, this is a move with the arrow keys.
-      if (isDragging.current) drop(positions);
-      else nudge(positions);
+      if (isDragging.current) drop(drag.positions, drag.groups);
+      else nudge(drag.positions);
       isDragging.current = false;
-      setDragged(noDrag);
+      setDrag(noDrag);
     }
   }, []);
 

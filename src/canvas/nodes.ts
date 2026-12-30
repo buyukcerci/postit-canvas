@@ -5,9 +5,20 @@ import { COLLAPSED_SIZE, groupBox, groupFrames, groupName, hiddenIn } from "../b
 import { photoSize, photoTitle, placeOf } from "../board/photos";
 import { noteTitle } from "../board/text";
 import type { Board, Group, Note, Photo, Point, Rect } from "../board/types";
-import { countItems, findDropTargets, type AppState, type EditField } from "../state/store";
+import {
+  countItems,
+  findDropTargets,
+  findNotesUnder,
+  type AppState,
+  type EditField,
+} from "../state/store";
 
-export type NoteNodeData = { note: Note; editing: EditField | null };
+export type NoteNodeData = {
+  note: Note;
+  editing: EditField | null;
+  /** A photo is being dragged over it and would stick to it. */
+  isTarget: boolean;
+};
 export type NoteNodeType = Node<NoteNodeData, "note">;
 export type GroupNodeData = {
   group: Group;
@@ -30,7 +41,11 @@ export type CanvasNode = NoteNodeType | GroupNodeType | PhotoNodeType;
 /** Positions of notes and photos while they are being dragged. The board gets them when the drag ends. */
 export type DragPositions = ReadonlyMap<string, Point>;
 
-type Input = Pick<AppState, "board" | "selection" | "editing"> & { dragged: DragPositions };
+type Input = Pick<AppState, "board" | "selection" | "editing"> & {
+  dragged: DragPositions;
+  /** The groups that are dragged as a whole. */
+  draggedGroups?: ReadonlySet<string>;
+};
 
 /**
  * Turns the board into React Flow nodes. A node that has not changed keeps its
@@ -40,7 +55,7 @@ type Input = Pick<AppState, "board" | "selection" | "editing"> & { dragged: Drag
 export function createNodeBuilder(): (input: Input) => CanvasNode[] {
   let previous = new Map<string, CanvasNode>();
 
-  return ({ board, selection, editing, dragged }) => {
+  return ({ board, selection, editing, dragged, draggedGroups }) => {
     const next = new Map<string, CanvasNode>();
 
     const counts = new Map<string, { notes: number; photos: number }>();
@@ -53,7 +68,9 @@ export function createNodeBuilder(): (input: Input) => CanvasNode[] {
         counts.set(groupId, count);
       }
     }
-    const targets = new Set(findDropTargets(board, dragged).values());
+    const under = findNotesUnder(board, dragged, draggedGroups);
+    const targetNotes = new Set(under.values());
+    const targets = new Set(findDropTargets(board, dragged, under).values());
     for (const [id, frame] of groupFrames(board, dragged)) {
       const group = board.groups[id];
       if (!group) continue;
@@ -109,15 +126,20 @@ export function createNodeBuilder(): (input: Input) => CanvasNode[] {
       const { x, y } = dragged.get(note.id) ?? note;
       const selected = selection.has(note.id);
       const field = editing?.id === note.id ? editing.field : null;
+      const isTarget = targetNotes.has(note.id);
       const old = previous.get(note.id);
       const same =
         old?.type === "note" &&
         old.data.note === note &&
         old.data.editing === field &&
+        old.data.isTarget === isTarget &&
         old.selected === selected &&
         old.position.x === x &&
         old.position.y === y;
-      next.set(note.id, same ? old : noteNode(note, { x, y }, selected, field));
+      next.set(
+        note.id,
+        same ? old : noteNode({ note, editing: field, isTarget }, { x, y }, selected),
+      );
       // Right after the note, so that they lie on it but not on a note above it.
       for (const photo of photos.get(note.id) ?? []) addPhoto(photo, selected);
     }
@@ -216,18 +238,14 @@ function photoNode(
   };
 }
 
-function noteNode(
-  note: Note,
-  position: Point,
-  selected: boolean,
-  editing: EditField | null,
-): NoteNodeType {
+function noteNode(data: NoteNodeData, position: Point, selected: boolean): NoteNodeType {
+  const { note } = data;
   return {
     id: note.id,
     type: "note",
     position,
     selected,
-    data: { note, editing },
+    data,
     ...NOTE_SIZE,
     measured: NOTE_SIZE,
     handles: NOTE_HANDLES,

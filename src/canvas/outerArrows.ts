@@ -24,7 +24,7 @@ export const everywhere: CanvasNode = {
   hidden: true,
   selectable: false,
   // A hidden node is never drawn, so nothing reads the note.
-  data: { note: null!, editing: null },
+  data: { note: null!, editing: null, isTarget: false },
 };
 
 /** Where an arrow ends, and the box around both of its ends. */

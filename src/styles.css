@@ -911,6 +911,7 @@ dialog::backdrop {
   content: "";
 }
 
+.react-flow__node .note.is-target,
 .canvas.is-connecting .react-flow__node:hover .note,
 .canvas.is-connecting .react-flow__node:hover .photo {
   border-color: var(--accent);

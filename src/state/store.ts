@@ -410,16 +410,20 @@ export function nudge(positions: ReadonlyMap<string, Point>): void {
 /**
  * Puts notes and photos down after a drag. A photo that ends on a note sticks to it. What
  * is in no group and ends inside one becomes a part of it; what is in a group stays in it,
- * wherever it ends.
+ * wherever it ends. `groups` are the ones that were dragged as a whole.
  */
-export function drop(positions: ReadonlyMap<string, Point>): void {
+export function drop(
+  positions: ReadonlyMap<string, Point>,
+  groups: ReadonlySet<string> = noGroups,
+): void {
   const joined: Group[] = [];
   const before = get().board;
-  const under = findNotesUnder(before, positions);
+  const under = findNotesUnder(before, positions, groups);
   const changed = commit({ action: "move" }, (board) => {
     let next = moveItems(board, positions);
     for (const id of positions.keys()) {
-      if (!goesWithNote(board, id, positions)) next = stick(next, id, under.get(id) ?? null);
+      if (goesAlong(board, id, positions, groups)) continue;
+      next = stick(next, id, under.get(id) ?? null);
     }
     const dropped = new Map<string, string[]>();
     for (const [id, groupId] of findDropTargets(board, positions, under)) {
@@ -443,10 +447,21 @@ export function drop(positions: ReadonlyMap<string, Point>): void {
   if (texts.length > 0) set({ toast: { text: texts.join(". "), canUndo: true } });
 }
 
-/** Whether this is a photo on a note that is on the move as well. Then nothing changes between them. */
-function goesWithNote(board: Board, id: string, positions: ReadonlyMap<string, Point>): boolean {
-  const noteId = board.photos[id]?.noteId;
-  return Boolean(noteId && positions.has(noteId));
+const noGroups: ReadonlySet<string> = new Set();
+
+/**
+ * Whether this is a photo whose note or group is on the move as well. Then it stays with it,
+ * wherever the two end.
+ */
+function goesAlong(
+  board: Board,
+  id: string,
+  positions: ReadonlyMap<string, Point>,
+  groups: ReadonlySet<string>,
+): boolean {
+  const photo = board.photos[id];
+  if (!photo) return false;
+  return photo.noteId ? positions.has(photo.noteId) : groups.has(photo.groupId ?? "");
 }
 
 /** A photo sticks to a note when at least this part of the smaller of the two is covered. */
@@ -455,15 +470,17 @@ const STICKS_FROM = 0.2;
 /**
  * For photos on the move: the note that each of them would stick to if it was dropped now.
  * Of several notes it is the one with the most of the photo on it. A note that moves
- * along does not count: the two were simply dragged together.
+ * along does not count: the two were simply dragged together. Neither does a photo whose
+ * whole group moves.
  */
 export function findNotesUnder(
   board: Board,
   positions: ReadonlyMap<string, Point>,
+  groups: ReadonlySet<string> = noGroups,
 ): Map<string, string> {
   const found = new Map<string, string>();
   const photos = [...positions].filter(
-    ([id]) => board.photos[id] && !goesWithNote(board, id, positions),
+    ([id]) => board.photos[id] && !goesAlong(board, id, positions, groups),
   );
   if (photos.length === 0) return found;
   const notes = Object.values(board.notes).filter(
@@ -496,7 +513,7 @@ export function findDropTargets(
   const isPulled = (id: string) => Boolean(board.photos[id]?.noteId);
   const isLoose = (id: string) => itemOf(board, id) && (isPulled(id) || !groupIdOf(board, id));
   const loose = [...positions].filter(
-    ([id]) => isLoose(id) && !under.has(id) && !goesWithNote(board, id, positions),
+    ([id]) => isLoose(id) && !under.has(id) && !goesAlong(board, id, positions, noGroups),
   );
   if (loose.length === 0) return targets;
   // A group that moves along is not a target: its frame was simply dragged together with the note.
