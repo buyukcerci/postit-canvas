@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { App } from "../App";
 import { drag } from "../test/drag";
-import { addNote, nudge, select, stopEditing, useApp, writeNote } from "../state/store";
+import { addNote, nudge, select, startEditing, stopEditing, useApp, writeNote } from "../state/store";
 
 const nodeOf = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
 const bodyOf = (id: string) => nodeOf(id).querySelector<HTMLElement>(".note-body")!;
@@ -122,6 +122,49 @@ test("a box does not take the keyboard from the canvas or from an open note", as
   await user.keyboard("{Delete}");
   expect(useApp.getState().board.notes[other]).toBeUndefined();
   expect(useApp.getState().board.notes[list]).toBeTruthy();
+});
+
+test.each([
+  ["**one two**", 6, "**one** \n**two**"],
+  ["- one two", 6, "- one \n- two"],
+  ["- [x] *a b*", 9, "- [x] *a* \n- [ ] *b*"],
+])("Enter and then Backspace leave %j as it was", async (body, cursor, broken) => {
+  const user = userEvent.setup();
+  render(<App />);
+  const id = showNote(body);
+  act(() => startEditing(id, "body"));
+  const text = screen.getByLabelText<HTMLTextAreaElement>("Text");
+  text.setSelectionRange(cursor, cursor);
+  await user.keyboard("{Enter}");
+  expect(textOf(id)).toBe(broken);
+  await user.keyboard("{Backspace}");
+  expect(textOf(id)).toBe(body);
+  expect([text.selectionStart, text.selectionEnd]).toEqual([cursor, cursor]);
+  // The next one deletes as always, and so it does after something else was typed.
+  await user.keyboard("{Backspace}");
+  expect(textOf(id)).toBe(body.slice(0, cursor - 1) + body.slice(cursor));
+  await user.keyboard("{Enter}x{Backspace}{Backspace}");
+  expect(textOf(id)).toBe(body.slice(0, cursor - 1) + body.slice(cursor));
+});
+
+test.each([
+  "- ",
+  "- a\n- ",
+  "- a\n- [ ] ",
+  "- **a**\n- ",
+])("Backspace gets to the start of %j after Enter has ended the list", async (body) => {
+  const user = userEvent.setup();
+  render(<App />);
+  const id = showNote(body);
+  act(() => startEditing(id, "body"));
+  screen.getByLabelText<HTMLTextAreaElement>("Text").setSelectionRange(body.length, body.length);
+  await user.keyboard("{Enter}{Backspace}");
+  expect(textOf(id)).toBe(body);
+  // Every Enter can be taken back once.
+  await user.keyboard("{Enter}{Backspace}");
+  expect(textOf(id)).toBe(body);
+  await user.keyboard("{Backspace}".repeat(body.length + 2));
+  expect(textOf(id)).toBe("");
 });
 
 test("the page keeps the text of a note when it moves or another note changes", () => {

@@ -84,6 +84,11 @@ export function isWordChar(char: string): boolean {
   return WORD_CHAR.test(char);
 }
 
+/** Whether there is a letter, a number or an emoji. Without one there is nothing that single signs could stand around. */
+export function hasWord(text: string): boolean {
+  return /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(text);
+}
+
 /** The whole character that ends at a place, also when it is one of the long ones such as an emoji. */
 export function charBefore(text: string, at: number): string {
   const isLong = at > 1 && /[\udc00-\udfff]/.test(text[at - 1]!) && /[\ud800-\udbff]/.test(text[at - 2]!);
@@ -180,7 +185,7 @@ export function readPairs(line: string): Pair[] {
 
     const between = line.slice(read, from);
     if (/[^\s*_~]/.test(between)) lastText = from - 1;
-    if (/[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(between)) lastWord = from - 1;
+    if (hasWord(between)) lastWord = from - 1;
     read = to;
 
     // snake_case_name has no italic part.

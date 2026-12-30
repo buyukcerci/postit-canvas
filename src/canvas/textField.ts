@@ -1,5 +1,13 @@
 import { useSyncExternalStore, type KeyboardEvent } from "react";
-import { enterKey, formatsAt, toggleFormat, type Edit, type Format } from "../board/markupEdits";
+import {
+  enterKey,
+  formatsAt,
+  takeEnterBack,
+  toggleFormat,
+  type Edit,
+  type Entered,
+  type Format,
+} from "../board/markupEdits";
 import { searchKey } from "../board/text";
 
 /** The field with the text of the open note, as long as it has the keyboard. */
@@ -81,6 +89,28 @@ export function format(name: Format): void {
   field.scrollTop = scrollTop;
 }
 
+/** What the last Enters did in a text, for a Backspace right after them. */
+const enteredIn = new WeakMap<HTMLTextAreaElement, Entered[]>();
+const MAX_ENTERED = 50;
+
+function pressEnter(field: HTMLTextAreaElement): boolean {
+  const before = toField(field);
+  const edit = enterKey(before);
+  if (!edit) return false;
+  type(field, edit);
+  const entered = [...(enteredIn.get(field) ?? []), { before, after: toField(field) }];
+  enteredIn.set(field, entered.slice(-MAX_ENTERED));
+  return true;
+}
+
+function pressBackspace(field: HTMLTextAreaElement): boolean {
+  const back = takeEnterBack(toField(field), enteredIn.get(field) ?? []);
+  if (!back) return false;
+  type(field, back.edit);
+  enteredIn.set(field, back.entered);
+  return true;
+}
+
 /** The keys that do something else in the text of a note than in other fields. */
 export function onTextKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
   if (event.nativeEvent.isComposing || event.altKey || event.shiftKey) return;
@@ -90,11 +120,10 @@ export function onTextKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
     if (!name) return;
     event.preventDefault();
     format(name);
-  } else if (event.key === "Enter") {
-    const edit = enterKey(toField(event.currentTarget));
-    if (!edit) return;
+  } else if (event.key === "Enter" || event.key === "Backspace") {
+    const press = event.key === "Enter" ? pressEnter : pressBackspace;
+    if (!press(event.currentTarget)) return;
     event.preventDefault();
-    type(event.currentTarget, edit);
     showCursor(event.currentTarget);
   }
 }

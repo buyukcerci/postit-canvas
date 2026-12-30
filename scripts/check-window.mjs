@@ -258,6 +258,70 @@ check("a note is written with the format buttons, and shows the finished look", 
   assert.equal(await page.locator(".note li").innerText(), "süt");
 });
 
+check("Enter in the middle of formatted text keeps both lines formatted, and one Ctrl+Z takes it back", async ({ open }) => {
+  const { page } = await open();
+  await page.mouse.dblclick(500, 300);
+  await page.keyboard.type("Plan");
+  const text = page.getByLabel("Text", { exact: true });
+  await text.click();
+  await page.keyboard.type("- **bir *iki üç***");
+  for (let step = 0; step < 5; step++) await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Enter");
+  const broken = "- **bir *iki*** \n- ***üç***";
+  assert.equal(await text.inputValue(), broken);
+  assert.equal(await text.evaluate((field) => field.selectionStart), broken.length - 5);
+  await page.keyboard.press("Control+z");
+  assert.equal(await text.inputValue(), "- **bir *iki üç***");
+  await page.keyboard.press("Control+y");
+  assert.equal(await text.inputValue(), broken);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await page.locator(".note li strong").allInnerTexts(), ["bir iki", "üç"]);
+  assert.deepEqual(await page.locator(".note li em").allInnerTexts(), ["iki", "üç"]);
+});
+
+check("Backspace right after Enter takes back all of it, and one Ctrl+Z takes that back", async ({ open }) => {
+  const { page } = await open();
+  await page.mouse.dblclick(500, 300);
+  await page.keyboard.type("Plan");
+  const text = page.getByLabel("Text", { exact: true });
+  const state = () => text.evaluate((field) => [field.value, field.selectionStart, field.selectionEnd]);
+  await text.click();
+  for (const [line, broken] of [
+    ["**one two**", "**one** \n**two**"],
+    ["- one two", "- one \n- two"],
+    ["- [ ] *one two*", "- [ ] *one* \n- [ ] *two*"],
+  ]) {
+    await text.fill("");
+    await page.keyboard.type(line);
+    const cursor = line.indexOf("two");
+    for (let step = cursor; step < line.length; step++) await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Enter");
+    const after = [broken, broken.indexOf("two"), broken.indexOf("two")];
+    assert.deepEqual(await state(), after);
+    await page.keyboard.press("Backspace");
+    assert.deepEqual(await state(), [line, cursor, cursor]);
+    await page.keyboard.press("Control+z");
+    assert.equal((await state())[0], broken);
+    await page.keyboard.press("Control+z");
+    assert.equal((await state())[0], line);
+    // Without an Enter before it, Backspace deletes one letter.
+    await page.keyboard.press("End");
+    await page.keyboard.press("Backspace");
+    assert.equal((await state())[0], line.slice(0, -1));
+  }
+  // An Enter that ended a list comes back once, and then Backspace gets to the start.
+  for (const list of ["- a\n- ", "- a\n- [ ] "]) {
+    await text.fill(list);
+    await page.keyboard.press("Control+End");
+    await page.keyboard.press("Enter");
+    assert.equal((await state())[0], "- a\n");
+    await page.keyboard.press("Backspace");
+    assert.equal((await state())[0], list);
+    for (let press = 0; press < list.length + 2; press++) await page.keyboard.press("Backspace");
+    assert.equal((await state())[0], "");
+  }
+});
+
 check("the cursor stays in view in a long list, also after Enter and Ctrl+Z", async ({ open }) => {
   const { page } = await open();
   const bar = page.getByRole("toolbar", { name: "Format" });

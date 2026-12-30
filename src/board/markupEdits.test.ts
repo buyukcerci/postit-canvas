@@ -1,6 +1,15 @@
 import { describe, expect, test } from "vitest";
-import { readBody, type Span } from "./markup";
-import { enterKey, formatsAt, toggleFormat, type Edit, type Field, type Format } from "./markupEdits";
+import { readBody, readLineStart, readPairs, type Span } from "./markup";
+import {
+  enterKey,
+  formatsAt,
+  takeEnterBack,
+  toggleFormat,
+  type Edit,
+  type Entered,
+  type Field,
+  type Format,
+} from "./markupEdits";
 
 /** "|" is the cursor, and "‹" and "›" are around a selection. */
 function field(shown: string): Field {
@@ -163,13 +172,66 @@ test.each([
   ["*...|*", "*...*\n|"],
   ["~~*...|*~~", "~~*...*~~\n|"],
   ["*.jpg;|*.png", null],
+  // In the middle of formatted text both lines have the formats.
+  ["**a|b**", "**a**\n**|b**"],
+  ["**one |two**", "**one** \n**|two**"],
+  ["**one| two**", "**one**\n **|two**"],
+  ["*a|b* ~~c~~", "*a*\n*|b* ~~c~~"],
+  ["_a |b_", "_a_ \n_|b_"],
+  ["x ~~a|b~~ y", "x ~~a~~\n~~|b~~ y"],
+  ["***a|b***", "***a***\n***|b***"],
+  ["**a *b|c* d**", "**a *b***\n***|c* d**"],
+  ["~~a **b *c|d* e** f~~", "~~a **b *c***~~\n~~***|d* e** f~~"],
+  ["# **a|b**", "# **a**\n**|b**"],
+  ["- **a |b**", "- **a** \n- **|b**"],
+  ["- [x] ~~*a|b*~~\nc", "- [x] ~~*a*~~\n- [ ] ~~*|b*~~\nc"],
+  // It goes past the signs that end here, and the others go on.
+  ["**a *b|* c**", "**a *b***\n **|c**"],
+  ["**a *b |* c**", "**a *b*** \n **|c**"],
+  // Right behind the opening signs nothing is left before the break.
+  ["**|a**", "\n**|a**"],
+  ["***|a***", "\n***|a***"],
+  ["*|*a**", "\n**|a**"],
+  ["- **|a**", "- \n- **|a**"],
+  ["**a *|b***", "**a** \n***|b***"],
+  ["**a ~~|~~ b**", "**a** \n **|b**"],
   // Before the sign of the next word there is nothing to go past.
-  ["**a *b* |*c* d**", null],
-  ["**a *b*  |*c***", null],
-  ["***b* |*c***", null],
-  ["~~a *b* |*c*~~", null],
-  ["*a **b** |**c***", null],
-  ["- **a *b* |*c***", "- **a *b* \n- |*c***"],
+  ["**a *b* |*c* d**", "**a *b*** \n***|c* d**"],
+  ["**a *b*  |*c***", "**a *b***  \n***|c***"],
+  ["***b* |*c***", "***b*** \n***|c***"],
+  ["~~a *b* |*c*~~", "~~a *b*~~ \n~~*|c*~~"],
+  ["*a **b** |**c***", "*a **b*** \n***|c***"],
+  ["- **a *b* |*c***", "- **a *b*** \n- ***|c***"],
+  // What a single star cannot stand before gets underlines, and dots alone cannot be italic.
+  ["*a| / b*", "*a*\n _|/ b_"],
+  ["*...|a*", "...\n*|a*"],
+  ["*a|...*", "*a*\n|..."],
+  // The selection goes first.
+  ["**a‹b›c**", "**a**\n**|c**"],
+  ["**a‹b› c** d", "**a**\n **|c** d"],
+  ["**a‹b›**", "**a**\n|"],
+  ["**‹ab›**", "\n|"],
+  ["**a‹b**\nc\n*d›e*", "**a**\n*|e*"],
+  ["**a‹b** c› d", "**a**\n| d"],
+  ["- a‹b\n- **c›d**", "- a\n- **|d**"],
+  // Up to the end of an inner format, with a space behind it, as after a double-click.
+  ["**a *b‹x›* c**", "**a *b***\n **|c**"],
+  ["*a **‹b›** c*", "*a* \n *|c*"],
+  ["- *a **‹b›** c*", "- *a* \n-  *|c*"],
+  ["~~a **b *‹c›*** d~~", "~~a **b**~~ \n ~~|d~~"],
+  // From the sign of an item or a heading on.
+  ["‹- **one ›two**", "\n**|two**"],
+  ["‹# **a ›b**", "\n**|b**"],
+  ["-‹ **a ›b**", "-\n**|b**"],
+  ["x\n‹- a\n- [ ] **b\n- **c ›d** e", "x\n\n**|d** e"],
+  ["‹- a\n- ›**b**", null],
+  ["‹- ›a", null],
+  ["a‹b›c", null],
+  ["**a** ‹b›c", null],
+  // No valid format stays plain text.
+  ["**a|b", null],
+  ["en*boy|en*yükseklik", null],
+  ["2 * 3 |* 4", null],
   ["**a *b* |**", "**a *b*** \n|"],
   // A line that separates is no item.
   ["- - -|", null],
@@ -186,7 +248,6 @@ test.each([
   ["|- a", null],
   ["1. a|", null],
   ["-a|", null],
-  ["**a|b**", null],
   ["**a**|", null],
 ])("Enter: %s", (before, after) => {
   const edit = enterKey(field(before));
@@ -229,7 +290,7 @@ test("Ctrl+I, any text and Ctrl+I never leave more stars than the first press wr
   }
 });
 
-test("Enter changes only signs, spaces and line breaks, and adds no signs", () => {
+test("Enter changes only signs, spaces and line breaks, and adds only the signs of what goes on", () => {
   const next = numbers(5);
   const parts = ["a", "şu", " ", " ", "*", "**", "***", "~~", "_", ".", '"', "(", ")", "😀"];
   const formats: Format[] = ["bold", "italic", "strike"];
@@ -257,8 +318,221 @@ test("Enter changes only signs, spaces and line breaks, and adds no signs", () =
     // Enter in an empty item takes the start away.
     const wanted = lines.length === 1 && start.startsWith("-") ? "" : words(text.text);
     expect([show(text), words(written)]).toEqual([show(text), wanted]);
-    expect(signs(written), `${show(text)} -> ${after}`).toBeLessThanOrEqual(signs(text.text));
+    const around = formatsAt(text).map((format) => ({ bold: 4, italic: 2, strike: 4 })[format as string] ?? 0);
+    const most = signs(text.text) + around.reduce((sum, count) => sum + count, 0);
+    expect(signs(written), `${show(text)} -> ${after}`).toBeLessThanOrEqual(most);
   }
+});
+
+test("Enter anywhere in formatted text leaves every letter as it looked", () => {
+  /** Every character that is seen, with its formats. */
+  const look = (body: string) => {
+    const seen: string[] = [];
+    const read = (spans: Span[], marks: string) => {
+      for (const span of spans) {
+        if (typeof span !== "string") read(span.content, [...marks, span.mark[0]].sort().join(""));
+        // The sign of an item with nothing but signs in it is text.
+        else for (const char of span) if (/[^\s-]/.test(char)) seen.push(char + marks);
+      }
+    };
+    for (const block of readBody(body)) {
+      if (block.kind !== "list") read(block.content, "");
+      else for (const item of block.items) read(item.content, "");
+    }
+    return seen;
+  };
+  const next = numbers(9);
+  const choose = numbers(10);
+  /** A cursor never stands in the middle of an emoji. */
+  const placeIn = (text: string, random = next) => {
+    const at = random(text.length + 1);
+    return /[\udc00-\udfff]/.test(text[at] ?? "") ? at + 1 : at;
+  };
+  /** Every character outside of the selection that is seen, with its formats. */
+  const lookOutside = ({ text, start, end }: Field) => {
+    const seen: string[] = [];
+    let at = 0;
+    for (const line of text.split("\n")) {
+      const from = readLineStart(line)?.length ?? 0;
+      const pairs = readPairs(line.slice(from));
+      for (let i = from; i < line.length; i++) {
+        const place = i - from;
+        const around = pairs.filter((pair) => pair.from <= place && place < pair.to);
+        const isSign = around.some((pair) => place < pair.start || place >= pair.end);
+        if (isSign || !/[^\s-]/.test(line[i]!) || (at + i >= start && at + i < end)) continue;
+        seen.push(line[i]! + around.map((pair) => pair.mark[0]).sort().join(""));
+      }
+      at += line.length + 1;
+    }
+    return seen;
+  };
+  const parts = ["bir", "iki", " ", " ", " ", "*", "*", "**", "**", "~~", "_", ".", "/", "(", "5", "😀"];
+  let split = 0;
+  let selected = 0;
+  let line = "";
+  for (let run = 0; run < 40000; run++) {
+    const body = Array.from({ length: 3 + next(12) }, () => parts[next(parts.length)]).join("");
+    let text = (next(3) === 0 && !/^\s/.test(body) ? "- " : "") + body;
+    // Every second text has only signs that belong together.
+    if (run % 2) {
+      text = text.replace(/[*_~]/g, "");
+      for (let click = 0; click < 4; click++) {
+        const [a, b] = [placeIn(text), placeIn(text)].sort((a, b) => a - b);
+        text = press({ text, start: a!, end: b! }, (["bold", "italic", "strike"] as const)[next(3)]!).text;
+      }
+    }
+    const start = placeIn(text);
+    const before = { text, start, end: start };
+    const after = apply(before, enterKey(before));
+    expect(apply(after, takeEnterBack(after, [{ before, after }])?.edit ?? null), show(before)).toEqual(before);
+    if (run % 2) {
+      // The selection goes, also over two lines, and what is left of it and right of it looks as before.
+      const both = run % 4 === 1 ? text : `${line}\n${text}`;
+      line = text;
+      const [from, to] = [placeIn(both, choose), placeIn(both, choose)].sort((a, b) => a - b);
+      const chosen = { text: both, start: from!, end: to! };
+      const left = apply(chosen, enterKey(chosen));
+      if (left !== chosen && from !== to) {
+        const story = `${show(chosen)} -> ${show(left)}`;
+        const [was, is] = [lookOutside(chosen), lookOutside(left)];
+        expect(is.length, story).toBe(was.length);
+        is.forEach((char, at) => {
+          const isFine = char === was[at] || (!/^[\p{L}\p{N}\ud800-\udfff]/u.test(char) && char === was[at]!.replace("i", ""));
+          expect(isFine, story).toBe(true);
+        });
+        expect(apply(left, takeEnterBack(left, [{ before: chosen, after: left }])?.edit ?? null), story).toEqual(chosen);
+        selected++;
+      }
+    }
+    if (after === before || !after.text.includes("\n")) continue;
+    // The break can make a list of a star with a space behind it, as in plain text.
+    if (/^(- )?\s*\* /m.test(`${text}\n${after.text}`)) continue;
+    // Signs with nothing in them go, and others may find a partner then.
+    if (after.text.replace(/[^*_~]/g, "").length < text.replace(/[^*_~]/g, "").length) continue;
+    const [was, is] = [look(text), look(after.text)];
+    if (formatsAt(before).some((format) => format !== "list")) split++;
+    const story = `${show(before)} -> ${show(after)}`;
+    expect(is.length, story).toBe(was.length);
+    is.forEach((char, at) => {
+      // Dots alone cannot be italic.
+      const isFine = char === was[at] || (!/^[\p{L}\p{N}😀]/u.test(char) && char === was[at]!.replace("i", ""));
+      expect(isFine, story).toBe(true);
+    });
+  }
+  expect(split).toBeGreaterThan(1000);
+  expect(selected).toBeGreaterThan(1000);
+});
+
+test("Backspace takes back one Enter after the other, and only where the cursor was left by it", () => {
+  const entered: Entered[] = [];
+  const enter = (before: Field) => {
+    const after = apply(before, enterKey(before));
+    entered.push({ before, after });
+    return after;
+  };
+  const back = (now: Field) => {
+    const taken = takeEnterBack(now, entered);
+    return taken && show(apply(now, taken.edit));
+  };
+  const first = enter(field("**one |two**"));
+  const second = enter(first);
+  expect(back(second)).toBe(show(first));
+  // Again, as after Ctrl+Z.
+  expect(back(second)).toBe(show(first));
+  expect(back(first)).toBe("**one |two**");
+  expect(back(enter(field("- one |two")))).toBe("- one |two");
+  expect(back(enter(field("- a\n- [ ] |")))).toBe("- a\n- [ ] |");
+  expect(back(enter(field("**süt |** ve")))).toBe("**süt |** ve");
+  // Something was typed since then, or the cursor is elsewhere.
+  expect(back(field("**one** \n**x|two**"))).toBeNull();
+  expect(back(field("**one** \n**t|wo**"))).toBeNull();
+  expect(back(field("**one** \n**|two** "))).toBeNull();
+  expect(back(field("**one** \n‹**›two**"))).toBeNull();
+});
+
+describe("holding Backspace after Enter", () => {
+  /** A text field with the Enters that it remembers. */
+  const open = (now: Field) => {
+    let entered: Entered[] = [];
+    const replace = (from: number, to: number, insert = "") => {
+      const at = from + insert.length;
+      now = { text: now.text.slice(0, from) + insert + now.text.slice(to), start: at, end: at };
+    };
+    return {
+      now: () => now,
+      moveTo: (start: number, end = start) => (now = { ...now, start, end }),
+      enter: () => {
+        const edit = enterKey(now);
+        if (!edit) return replace(now.start, now.end, "\n");
+        const before = now;
+        now = apply(now, edit);
+        entered.push({ before, after: now });
+      },
+      /** Ctrl+Backspace deletes a whole word, and it takes no Enter back. */
+      deleteWord: () => replace(now.text.slice(0, now.start).search(/(\s+|\S+)$/), now.start),
+      backspace: () => {
+        const back = takeEnterBack(now, entered);
+        if (back) {
+          now = apply(now, back.edit);
+          entered = back.entered;
+        } else if (now.start !== now.end) replace(now.start, now.end);
+        else replace(now.start - ([...now.text.slice(0, now.start)].at(-1)?.length ?? 0), now.start);
+      },
+    };
+  };
+
+  test.each(["- |", "- a\n- |", "- a\n- [ ] |", "- **a**\n- |", "- **a |b**", "- a\n  - |"])(
+    "gets from %j to the start",
+    (text) => {
+      const note = open(field(text));
+      note.enter();
+      const broken = note.now();
+      note.backspace();
+      expect(show(note.now())).toBe(text);
+      let presses = 1;
+      for (; note.now().start > 0 && presses < 100; presses++) note.backspace();
+      expect(show(note.now())).toMatch(/^\|/);
+      expect(presses).toBeLessThanOrEqual(Math.max(text.length, broken.text.length) + 1);
+      note.moveTo(0, note.now().text.length);
+      note.backspace();
+      expect(note.now().text).toBe("");
+    },
+  );
+
+  test("gets to the start of any text, after any Enters", () => {
+    const next = numbers(11);
+    const parts = ["a", "b ", " ", "*", "**", "~~", "_", "😀", "\n", "\n- ", "\n- [ ] ", "\n1. ", "\n# "];
+    let ended = 0;
+    for (let run = 0; run < 20000; run++) {
+      const text = `${next(2) ? "- " : ""}${Array.from({ length: 1 + next(8) }, () => parts[next(parts.length)]).join("")}`;
+      const place = () => {
+        const { text } = note.now();
+        const at = next(text.length + 1);
+        return /[\udc00-\udfff]/.test(text[at] ?? "") ? at + 1 : at;
+      };
+      const note = open({ text, start: text.length, end: text.length });
+      let longest = text.length;
+      const enters = 1 + next(5);
+      for (let press = 0; press < enters; press++) {
+        if (next(4) === 0) note.moveTo(...([place(), place()].sort((a, b) => a - b) as [number, number]));
+        else if (next(4) === 0) note.moveTo(place());
+        const { length } = note.now().text;
+        note.enter();
+        if (note.now().text.length < length) ended++;
+        longest = Math.max(longest, note.now().text.length);
+      }
+      const story = `${JSON.stringify(text)} -> ${show(note.now())}`;
+      let presses = 0;
+      while ((note.now().start > 0 || note.now().end > 0) && presses < 200) {
+        const { start, end } = note.now();
+        if (run % 2 && start > 0 && start === end && next(3) === 0) note.deleteWord();
+        else note.backspace();
+        presses++;
+      }
+      expect(presses, story).toBeLessThanOrEqual(longest + enters);
+    }
+    expect(ended).toBeGreaterThan(1000);
+  });
 });
 
 describe("any mix of clicks", () => {

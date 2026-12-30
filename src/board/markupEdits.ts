@@ -1,6 +1,7 @@
 import {
   charAfter,
   charBefore,
+  hasWord,
   isDivider,
   isWordChar,
   readLineStart,
@@ -533,40 +534,207 @@ export function formatsAt(field: Field): Format[] {
   return formats;
 }
 
+/** What Enter makes of the text, with the cursor on the second line. */
+interface Broken {
+  text: string;
+  cursor: number;
+}
+
 /**
  * What Enter does in a list: the next item, or the end of the list in an empty item. In
- * every line it goes past closing signs first. Null when it does only what it always does.
+ * every line it goes past closing signs first, and in the middle of formatted text both
+ * lines have the formats. Null when it does only what it always does.
  */
 export function enterKey(field: Field): Edit | null {
+  const broken = breakLine(field);
+  return broken && toText(field.text, { text: broken.text, start: broken.cursor, end: broken.cursor });
+}
+
+/** What an Enter did: the field right before and right after it. */
+export interface Entered {
+  before: Field;
+  after: Field;
+}
+
+/**
+ * What Backspace does right after Enter: it takes back all of it, also the signs. The field
+ * has to be just as one of these Enters left it. Null when it only does what it always does.
+ * With the edit come the Enters that can still be taken back after it.
+ */
+export function takeEnterBack(
+  { text, start, end }: Field,
+  entered: Entered[],
+): { edit: Edit; entered: Entered[] } | null {
+  const isHere = ({ after }: Entered) => start === end && after.start === start && after.text === text;
+  const last = entered.findLast(isHere);
+  if (!last) return null;
+  // Deleting never adds a line break. So only an Enter without a new one, like the end of a
+  // list, can be reached again by deleting, and it is forgotten so that this never goes in circles.
+  const lines = (field: Field) => field.text.split("\n").length;
+  const canStay = lines(last.after) > lines(last.before);
+  const rest = canStay ? entered : entered.filter((one) => !isHere(one));
+  return { edit: toText(text, last.before), entered: rest };
+}
+
+/** The edit that makes one text out of another. All of it is one step, for Ctrl+Z. */
+function toText(text: string, { text: next, start, end }: Field): Edit {
+  const most = Math.min(text.length, next.length);
+  let from = 0;
+  while (from < most && text[from] === next[from]) from++;
+  let kept = 0;
+  while (kept < most - from && text.at(-1 - kept) === next.at(-1 - kept)) kept++;
+  return { from, to: text.length - kept, insert: next.slice(from, next.length - kept), start, end };
+}
+
+function breakLine(field: Field): Broken | null {
   const { text, start, end } = field;
   const line = lineAt(text, start);
   const { at } = line;
-  if (start < at + (line.start?.length ?? 0)) return null;
+  // In the signs at its start, the line is no item any more after the break.
+  if (start < at + (line.start?.length ?? 0)) return start === end ? null : breakAt(field, "");
   const item = line.start?.kind === "heading" ? null : line.start;
   const next = item ? `${item.indent}${item.sign} ${item.kind === "check" ? "[ ] " : ""}` : "";
+  if (start !== end) return breakAt(field, next);
+
   const cursor = partAtCursor(field);
-  const out = start === end && wayOut(cursor);
+  const out = wayOut(cursor);
   if (out) {
-    const { from, to, insert, end } = shifted(out, cursor.at);
-    const after = end + 1 + next.length;
-    return { from, to, insert: `${insert}\n${next}`, start: after, end: after };
+    const { from, to, insert, end: place } = shifted(out, cursor.at);
+    const past = { text: text.slice(0, from) + insert + text.slice(to), start: place, end: place };
+    return breakAt(past, next) ?? plainBreak(past, next);
   }
-  const empty = start === end && pairsOfNextLetter(cursor).find((pair) => isEmpty(cursor, pair));
+  const empty = pairsOfNextLetter(cursor).find((pair) => isEmpty(cursor, pair));
   if (empty) {
     const place = cursor.at + empty.from;
-    const left = text.slice(0, place) + text.slice(cursor.at + empty.to);
-    const rest = { text: left, start: place, end: place };
-    const next = enterKey(rest) ?? { from: place, to: place, insert: "\n", start: place + 1, end: place + 1 };
-    // Both in one step, for Ctrl+Z.
-    const insert = left.slice(at, next.from) + next.insert + left.slice(next.to, place);
-    // The next line may start behind signs that come after the empty ones.
-    const to = cursor.at + empty.to + Math.max(0, next.to - place);
-    return { ...next, from: at, to, insert };
+    const rest = { text: text.slice(0, place) + text.slice(cursor.at + empty.to), start: place, end: place };
+    return breakLine(rest) ?? plainBreak(rest, "");
   }
-  if (!item) return null;
-  if (start === end && !line.text.slice(item.length).trim()) {
-    return { from: at, to: at + line.text.length, insert: "", start: at, end: at };
+  if (item && !line.text.slice(item.length).trim()) {
+    return { text: text.slice(0, at) + text.slice(at + line.text.length), cursor: at };
   }
-  const after = start + 1 + next.length;
-  return { from: start, to: end, insert: `\n${next}`, start: after, end: after };
+  return breakAt(field, next);
+}
+
+function plainBreak({ text, start, end }: Field, next: string): Broken {
+  const before = `${text.slice(0, start)}\n${next}`;
+  return { text: before + text.slice(end), cursor: before.length };
+}
+
+/** Puts a line break in the place of the selection. The formats around it end before it and begin again after it. */
+function breakAt(field: Field, next: string): Broken | null {
+  const plain = next ? plainBreak(field, next) : null;
+  const first = partAtCursor(field);
+  const last = partAtCursor({ ...field, start: field.end });
+  const isInStart = field.start < first.at;
+  const left = isInStart ? "" : endMarks(first);
+  // In the signs at the start of its line there is no format to go on with.
+  const right =
+    field.end < last.at
+      ? { text: field.text.slice(field.end, last.at) + last.text, start: 0 }
+      : beginMarks(last);
+  if (left === null || !right) return plain;
+  const before = `${field.text.slice(0, isInStart ? field.start : first.at)}${left}\n${next}`;
+  const { text } = field;
+  const broken = {
+    text: before + right.text + text.slice(last.at + last.text.length),
+    cursor: before.length + right.start,
+  };
+  const usual = plainBreak(field, next);
+  return broken.text === usual.text && broken.cursor === usual.cursor ? plain : broken;
+}
+
+/** The part before the cursor, with an end for all formats around it. Null when that cannot be written. */
+function endMarks({ text, pairs, from: cursor }: Part): string | null {
+  let end = cursor;
+  // Half a sign goes to the next line, or is one that ends here.
+  for (const pair of pairs) if (pair.from < end && end < pair.start) end = pair.from;
+  for (const pair of pairs) if (pair.end < end && end < pair.to) end = pair.end;
+  const open = pairs.filter((pair) => pair.start <= end && end < pair.to);
+  if (open.length === 0) return text.slice(0, end);
+  const [kept, dropped] = partition(open, (pair) => canMark(pair.mark, text.slice(pair.start, end)));
+  return write(text, kept, (signOf) => {
+    let line = text.slice(0, end);
+    for (const pair of open.toReversed()) {
+      const sign = kept.includes(pair) ? signOf(pair) : "";
+      line = line.slice(0, pair.from) + sign + line.slice(pair.start);
+    }
+    const written = line.trimEnd();
+    const closing = kept.toReversed().map(signOf).join("");
+    return written + closing + line.slice(written.length);
+  }, lookOf(text.slice(0, end), pairs, dropped));
+}
+
+/** The part after the cursor, with a new start for all formats around it, and where its text starts. */
+function beginMarks({ text, pairs, from: cursor }: Part): { text: string; start: number } | null {
+  let from = cursor;
+  for (const pair of pairs) if (pair.from < from && from < pair.start) from = pair.start;
+  for (const pair of pairs) if (pair.end < from && from < pair.to) from = pair.end;
+  const open = pairs.filter((pair) => pair.from < from && from <= pair.end);
+  if (open.length === 0) return { text: text.slice(from), start: 0 };
+  const [kept, dropped] = partition(open, (pair) => canMark(pair.mark, text.slice(from, pair.end)));
+  let start = 0;
+  const line = write(text, kept, (signOf) => {
+    let line = text;
+    // The outer ones end last.
+    for (const pair of open) {
+      const sign = kept.includes(pair) ? signOf(pair) : "";
+      line = line.slice(0, pair.end) + sign + line.slice(pair.to);
+    }
+    // Counted now, because the sign of a format that has ended may have been before them.
+    const spaces = line.slice(from).length - line.slice(from).trimStart().length;
+    const opening = kept.map(signOf).join("");
+    start = kept.length > 0 ? spaces + opening.length : 0;
+    return line.slice(from, from + spaces) + opening + line.slice(from + spaces);
+  }, lookOf(text, pairs, dropped, from));
+  if (line === null) return null;
+  // The text may begin with a format of its own.
+  const written = readPairs(line);
+  while (start > 0 && areSigns(written, "first", start, start + 1)) start++;
+  return { text: line, start };
+}
+
+function partition<T>(all: T[], isFirst: (item: T) => boolean): [T[], T[]] {
+  return [all.filter(isFirst), all.filter((item) => !isFirst(item))];
+}
+
+/** Whether there is something in the text that can have the mark. Italic needs a letter or number. */
+function canMark(mark: Mark, text: string): boolean {
+  return mark === "italic" ? hasWord(text) : /[^\s*_~]/.test(text);
+}
+
+/**
+ * Tries the signs that the user has written, and then "_" for italic text that starts with
+ * something that a single star cannot stand before. Null when neither gives the wanted look.
+ */
+function write(
+  text: string,
+  kept: Pair[],
+  line: (signOf: (pair: Pair) => string) => string,
+  look: string,
+): string | null {
+  const usual = ({ from, start }: Pair) => text.slice(from, start);
+  const isUnderlined = (pair: Pair) => pair.mark === "italic";
+  const ways = [usual, (pair: Pair) => (isUnderlined(pair) ? "_" : usual(pair))];
+  for (const signOf of kept.some(isUnderlined) ? ways : [usual]) {
+    const written = line(signOf);
+    if (lookOf(written, readPairs(written)) === look) return written;
+  }
+  return null;
+}
+
+/** Every character that is seen from a place on, with its marks. The `dropped` pairs give none. */
+function lookOf(text: string, pairs: Pair[], dropped: Pair[] = [], from = 0): string {
+  const isSign = new Uint8Array(text.length);
+  const marks = new Uint8Array(text.length);
+  const bits: Record<Mark, number> = { bold: 1, italic: 2, strike: 4 };
+  for (const pair of pairs) {
+    isSign.fill(1, pair.from, pair.start).fill(1, pair.end, pair.to);
+    if (dropped.includes(pair)) continue;
+    for (let at = pair.start; at < Math.min(pair.end, text.length); at++) marks[at]! |= bits[pair.mark];
+  }
+  let look = "";
+  for (let at = from; at < text.length; at++) {
+    if (!isSign[at] && /\S/.test(text[at]!)) look += text[at]! + marks[at];
+  }
+  return look;
 }
