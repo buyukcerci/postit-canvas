@@ -34,7 +34,7 @@ The text of a note can have six formats, written with a few signs of Markdown:
 | `- item` or `* item` | a list |
 | `- [ ] item` and `- [x] item` | a checklist |
 
-You do not have to type the signs. While you write the text of a note, a bar at the bottom of the window has a button for each format; a second click takes the format away. Ctrl+B and Ctrl+I do the same for bold and italic. Without a selection they work on the word at the cursor; at the end of a formatted text they end the format, so that you can write on without it. Enter in the middle of a formatted text makes two lines that both have the format. Enter in a list starts the next item, and Enter in an empty item ends the list.
+You do not have to type the signs. While you write the text of a note, a bar at the bottom of the window has a button for each format; a second click takes the format away. Ctrl+B and Ctrl+I do the same for bold and italic. Without a selection they work on the word at the cursor; at the end of a formatted text they end the format, so that you can write on without it. Enter in the middle or at the end of a formatted text goes on with the format on the next line. When nothing is written there, a second Enter ends the format. Enter in a list starts the next item, and Enter in an empty item ends the list.
 
 Click the box of a checklist item to tick or untick it. The note does not have to be open or selected.
 

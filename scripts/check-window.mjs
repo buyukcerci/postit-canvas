@@ -214,7 +214,7 @@ check("a note is written with the format buttons, and shows the finished look", 
   assert.equal(await text.inputValue(), "**şu ışık**\n- [ ] süt\n- [ ] ");
   await page.keyboard.press("Control+y");
 
-  // Ctrl+B ends the bold, and Enter goes past the closing signs. Ctrl+Z takes that back at once.
+  // Ctrl+B ends the bold, and italic goes on after Enter. Ctrl+Z takes that back at once.
   await page.keyboard.press("Control+b");
   await page.keyboard.type("koyu");
   await page.keyboard.press("Control+b");
@@ -224,10 +224,13 @@ check("a note is written with the format buttons, and shows the finished look", 
   await button("Italic").click();
   await page.keyboard.type("son");
   await page.keyboard.press("Enter");
-  assert.match(await text.inputValue(), / ince \*son\*\n$/);
+  assert.match(await text.inputValue(), / ince \*son\*\n\*\*$/);
   await page.keyboard.press("Control+z");
   assert.match(await text.inputValue(), / ince \*son\*$/);
-  await page.keyboard.press("Control+y");
+  // Behind the closing signs the next line is plain.
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Enter");
+  assert.match(await text.inputValue(), / ince \*son\*\n$/);
 
   // Italic with quotes, and Enter in an empty format that is in another one.
   await page.keyboard.press("Control+End");
@@ -239,11 +242,13 @@ check("a note is written with the format buttons, and shows the finished look", 
   await page.keyboard.type("a ");
   await page.keyboard.press("Control+i");
   await page.keyboard.press("Enter");
-  assert.match(await text.inputValue(), /\n\*"merhaba"\* son \*\*a\*\* \n$/);
+  assert.match(await text.inputValue(), /\n\*"merhaba"\* son \*\*a\*\* \n\*\*\*\*$/);
   // One step takes back all of the Enter.
   await page.keyboard.press("Control+z");
   assert.match(await text.inputValue(), / son \*\*a \*\*\*\*$/);
   await page.keyboard.press("Control+y");
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Enter");
 
   // A long text goes along with the cursor, and stays where it is when a button is clicked.
   for (let line = 0; line < 12; line++) await page.keyboard.type(`line ${line}\n`);
