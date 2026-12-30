@@ -221,6 +221,33 @@ check("an arrow stays at the dots it was drawn between, also after a restart", a
   await expectEnds(page, "top", "right");
 });
 
+check("an arrow can be clicked where only the way around its note is in view", async (t) => {
+  const item = (id, x, y) => ({
+    ...{ id, x, y, title: id, body: "", tags: [], groupId: null, createdAt: 1, updatedAt: 1 },
+  });
+  const arrow = { id: "arrow", from: "One", to: "Two", directed: true, fromSide: "left", toSide: "top" };
+  const board = {
+    ...{ version: 2, groups: [], deleted: [], arrows: [arrow] },
+    notes: [item("One", 0, 0), item("Two", 500, 0)],
+  };
+  writeFileSync(join(t.dataDir, "board.json"), JSON.stringify(board));
+  const { page } = await t.open();
+  const canvas = await page.locator(".canvas").boundingBox();
+  // First the edge of the note is in view too, then only what is beside it.
+  for (const [x, notes] of [[canvas.width - 2, 1], [canvas.width + 20, 0]]) {
+    const viewport = { x, y: 200, zoom: 1 };
+    await page.evaluate((value) => localStorage.setItem("viewport", JSON.stringify(value)), viewport);
+    await page.reload();
+    await expectCount(page, ".arrow-line", 1);
+    await expectCount(page, ".note", notes);
+    // The line goes up 30 beside the note.
+    await page.mouse.click(canvas.x + x - 30, canvas.y + 230);
+    await page.getByText("Arrow from One to Two").waitFor();
+  }
+  await page.keyboard.press("Delete");
+  await expectCount(page, ".arrow-line", 0);
+});
+
 check("a group collapses with its arrows, moves as one and comes back", async ({ open }) => {
   const { page } = await open();
   await addNoteAt(page, 480, 260, "One");

@@ -10,10 +10,13 @@ function boxAround(x: number, y: number, { width, height }: { width: number; hei
 }
 
 export const ArrowEdge = memo(function ArrowEdge(props: EdgeProps<CanvasEdge>) {
-  const { arrows, fromSize, toSize, fromSide, toSide, headAtFrom, headAtTo } = props.data!;
+  const { arrows, fromSize, toSize, fromSide, toSide, headAtFrom, headAtTo, toMiddle } = props.data!;
   const points = routeArrow(
     { rect: boxAround(props.sourceX, props.sourceY, fromSize), side: fromSide },
-    { rect: boxAround(props.targetX, props.targetY, toSize), side: toSide },
+    {
+      rect: boxAround(toMiddle?.x ?? props.targetX, toMiddle?.y ?? props.targetY, toSize),
+      side: toSide,
+    },
   );
   const line = drawLine(points);
   const middle = middleOf(points);

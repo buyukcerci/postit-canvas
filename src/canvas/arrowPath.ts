@@ -8,6 +8,10 @@ const GAP = 5;
 const BEND = 24;
 const HEAD_LENGTH = 13;
 const HEAD_WIDTH = 11;
+/** A click this far beside the thin line still counts, see .arrow-target in styles.css. */
+const CLICK_REACH = 9;
+/** How far an arrow can reach out of the box around its two ends, with the number on it. */
+export const LINE_REACH = MARGIN + CLICK_REACH + 3;
 
 export interface ArrowEnd {
   rect: Rect;

@@ -2,7 +2,7 @@ import type { Edge } from "@xyflow/react";
 import { NOTE_HEIGHT, NOTE_WIDTH } from "../board/geometry";
 import { COLLAPSED_SIZE, visibleEnd } from "../board/groups";
 import { noteTitle } from "../board/text";
-import type { Arrow, Board, Side } from "../board/types";
+import type { Arrow, Board, Point, Side } from "../board/types";
 import type { AppState } from "../state/store";
 import { CENTER } from "./nodes";
 
@@ -18,6 +18,8 @@ type ArrowEdgeData = {
   toSide: Side | null;
   headAtFrom: boolean;
   headAtTo: boolean;
+  /** The middle of the end, when React Flow is given another one. See outerArrows.ts. */
+  toMiddle?: Point;
 };
 export type CanvasEdge = Edge<ArrowEdgeData, "arrow">;
 

@@ -4,6 +4,8 @@ import {
   Controls,
   ReactFlow,
   useReactFlow,
+  useShallow,
+  useViewportStore,
   type OnConnectEnd,
   type OnConnectStart,
   type OnEdgesChange,
@@ -29,6 +31,7 @@ import { GroupNode } from "./GroupNode";
 import { NewArrow, nodeAt, StartSide } from "./NewArrow";
 import { NoteNode } from "./NoteNode";
 import { createNodeBuilder, type CanvasNode, type DragPositions } from "./nodes";
+import { arrowBoxes, createOuterEdgeBuilder, everywhere, findOuterArrows } from "./outerArrows";
 import { useCanvasView } from "./useCanvasView";
 import { loadViewport, MAX_ZOOM, MIN_ZOOM, saveViewport } from "./viewport";
 
@@ -79,6 +82,7 @@ export function Canvas() {
   const isDragging = useRef(false);
   const [buildNodes] = useState(createNodeBuilder);
   const [buildEdges] = useState(createEdgeBuilder);
+  const [buildOuterEdges] = useState(createOuterEdgeBuilder);
   const [startSide, setStartSide] = useState<Side | null>(null);
   // React Flow goes on with the handlers from the start of the drag, and those see only this.
   const draggedSide = useRef<Side | null>(null);
@@ -92,6 +96,14 @@ export function Canvas() {
   );
 
   const edges = useMemo(() => buildEdges({ board, selection }), [buildEdges, board, selection]);
+
+  const flowNodes = useMemo(() => [...nodes, everywhere], [nodes]);
+  const boxes = useMemo(() => arrowBoxes(nodes, edges), [nodes, edges]);
+  const outer = useViewportStore(useShallow((view) => findOuterArrows(boxes, view)));
+  const flowEdges = useMemo(
+    () => buildOuterEdges(edges, boxes, outer),
+    [buildOuterEdges, edges, boxes, outer],
+  );
 
   // Only what is in view is drawn, so a field outside of it could not take the keyboard.
   useEffect(() => {
@@ -162,8 +174,8 @@ export function Canvas() {
     <div className={startSide ? "canvas is-connecting" : "canvas"} onDoubleClick={onDoubleClick}>
       <StartSide value={startSide}>
         <ReactFlow
-          nodes={nodes}
-          edges={edges}
+          nodes={flowNodes}
+          edges={flowEdges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
