@@ -117,24 +117,42 @@ interface Opener {
 }
 
 const WORD_START =
-  /[*_~]|[\p{Ps}\p{Pi}"']*(?:(?:\.{3,}|…|#+|\p{Sc})\s*[\p{Ps}\p{Pi}"']*)?[*_~]*[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/uy;
+  /[*_~]|[\p{Ps}\p{Pi}"']*(?:(?:\.{3,}|…|#+|\p{Sc})\s*[\p{Ps}\p{Pi}"']*|[%@§](?=[*_~]*[\p{L}\p{N}])|[+\-−](?=[*_~]*\p{N}))?[*_~]*[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/uy;
 /** A word such as #tag or €5. */
 const SYMBOL_START = /[\p{Ps}\p{Pi}"']*[#\p{Sc}]/uy;
+/** A word such as %50, @name or -3. */
+const SIGN_START = /[\p{Ps}\p{Pi}"']*(?:[%@§][\p{L}\p{N}]|[+\-−]\p{N})/uy;
+/** A sign from any of these words, and the first character of the word. */
+const SIGN_AND_CHAR = /^(?:[#%@§\p{Sc}][\p{L}\p{N}]|[+\-−]\p{N})$/u;
 
 /**
  * A single star is a sign only around whole words: no letter or number is right before the
  * first one or right after the second one, and a word starts right after the first one, or
  * a quote or bracket with a word in it. Before the word there may be "...", # or the sign of
- * a currency. So 5*3*2, en*boy and *.jpg;*.png stay as they are.
+ * a currency, and right before it %, @ or §, or a plus or minus when it is a number. So 5*3*2,
+ * en*boy, *.jpg;*.png and *-old stay as they are.
  */
 function startsWord(line: string, at: number): boolean {
   WORD_START.lastIndex = at;
   return WORD_START.test(line);
 }
 
-function startsWithSymbol(line: string, at: number): boolean {
-  SYMBOL_START.lastIndex = at;
-  return SYMBOL_START.test(line);
+/** In *#a*#b the second star belongs to the second word, as in *a*b. */
+function areTwoStarts(line: string, first: number, second: number): boolean {
+  const has = (start: RegExp, at: number) => {
+    start.lastIndex = at;
+    return start.test(line);
+  };
+  if (has(SYMBOL_START, first)) return has(SYMBOL_START, second);
+  return has(SIGN_START, first) && (has(SYMBOL_START, second) || has(SIGN_START, second));
+}
+
+/** The place of the sign that belongs to the word at `from`, such as %, or `from` without one. */
+export function withSign(line: string, from: number): number {
+  const at = from - 1;
+  // In 3-5 and a@b the sign is between two words.
+  const isSign = at >= 0 && SIGN_AND_CHAR.test(line[at] + charAfter(line, from)) && !isWordChar(charBefore(line, at));
+  return isSign ? at : from;
 }
 
 /** How many of the signs in an opening and a closing run belong together. "**" and "*" do not. */
@@ -205,8 +223,7 @@ export function readPairs(line: string): Pair[] {
         // Beside the star may be another one, which is no letter.
         if (size === 1 && isWordChar(after)) break;
         if (!startsWord(line, opener.start)) break;
-        // In *#a*#b the second star belongs to the second word, as in *a*b.
-        if (size === 1 && startsWithSymbol(line, opener.start) && startsWithSymbol(line, to)) break;
+        if (size === 1 && areTwoStarts(line, opener.start, to)) break;
       }
       const mark = char === "~" ? "strike" : signs === 2 ? "bold" : "italic";
       if (lastOf[mark] >= opener.start) {

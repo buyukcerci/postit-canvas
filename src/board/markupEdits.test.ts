@@ -45,6 +45,18 @@ test.each<[Format, string, string]>([
   ["italic", "a | b", "a *|* b"],
   ["strike", "- |", "- ~~|~~"],
   ["bold", "https://example.com/a|b_c", "**https://example.com/a|b_c**"],
+  // The sign in front of a word belongs to it.
+  ["italic", "bir %5|0", "bir *%5|0*"],
+  ["italic", "|%50 iki", "*|%50* iki"],
+  ["italic", "(-|3)", "(*-|3*)"],
+  ["bold", "@|ev", "**@|ev**"],
+  ["italic", "#eti|ket", "*#eti|ket*"],
+  ["italic", "bir ‹§5›", "bir *‹§5›*"],
+  ["italic", "‹+5 −3›", "*‹+5 −3›*"],
+  // But not one between two words, or a dash that is no minus.
+  ["italic", "3-5|5", "3-*5|5*"],
+  ["italic", "a@b|c", "a@*b|c*"],
+  ["italic", "-a|b", "-*a|b*"],
   // With other formats.
   ["italic", "**‹iki›**", "***‹iki›***"],
   ["bold", "*‹iki›*", "***‹iki›***"],
@@ -261,7 +273,7 @@ function typeItalic(text: string): Field {
   return press({ text: typed, start: start + text.length, end: start + text.length }, "italic");
 }
 
-test.each(['"merhaba"', "(bkz. 3)", "“merhaba”", "‘merhaba’", "«merhaba»", '("merhaba")', "🇹🇷 bayrak", "🇹🇷", "'n'", "#etiket", "€5"])(
+test.each(['"merhaba"', "(bkz. 3)", "“merhaba”", "‘merhaba’", "«merhaba»", '("merhaba")', "🇹🇷 bayrak", "🇹🇷", "'n'", "#etiket", "€5", "%50", "@ev", "§5", "+5", "-3", "−3 derece"])(
   "Ctrl+I, %s and Ctrl+I give italic text, and what follows is normal",
   (text) => {
     const { text: line, start } = typeItalic(text);

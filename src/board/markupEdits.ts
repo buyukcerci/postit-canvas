@@ -7,6 +7,7 @@ import {
   readLineStart,
   readLiterals,
   readPairs,
+  withSign,
   type LineStart,
   type Mark,
   type Pair,
@@ -236,7 +237,9 @@ function pairAround({ pairs, from: cursor }: Part, mark: Mark): Pair | undefined
 
 /** The pairs that the next typed letter would be in. Some of them have nothing in them yet. */
 function pairsOfNextLetter({ text, from: cursor }: Part): Pair[] {
-  return readPairs(`${text.slice(0, cursor)}x${text.slice(cursor)}`)
+  // Between a minus and its number only a digit goes on with the number.
+  const typed = /[+\-−]$/.test(text.slice(0, cursor)) && /^\p{N}/u.test(text.slice(cursor)) ? "0" : "x";
+  return readPairs(`${text.slice(0, cursor)}${typed}${text.slice(cursor)}`)
     .filter((pair) => pair.start <= cursor && cursor < pair.end)
     .map((pair) => ({ ...pair, end: pair.end - 1, to: pair.to - 1 }));
 }
@@ -268,8 +271,11 @@ function aroundCursor({ text, pairs, from: cursor }: Part): Stretch {
   const touches = ({ from, to }: Stretch) => from <= cursor && cursor <= to;
   const literal = readLiterals(text).find(touches);
   if (literal) return literal;
-  const word = toWords(text, { from: cursor, to: cursor });
-  return word.from < word.to ? word : (pairs.find(touches) ?? word);
+  // Right in front of the sign of a word, as in %50, the cursor is at the word as well.
+  const isBefore = !isInWord(charAfter(text, cursor)) && withSign(text, cursor + 1) === cursor;
+  const at = isBefore ? cursor + 1 : cursor;
+  const word = toWords(text, { from: at, to: at });
+  return word.from < word.to ? { ...word, from: withSign(text, word.from) } : (pairs.find(touches) ?? word);
 }
 
 /** Whether all of the text in the stretch has the mark. Quotes around it cannot be italic. */
