@@ -448,26 +448,28 @@ export function nudge(
   groups: ReadonlySet<string> = noGroups,
 ): void {
   commit({ action: "move", joinAs: "arrow keys", groups: () => groups }, (board) => {
-    const next = moveWithDeleted(board, positions, groups);
+    const next = moveWithDeleted(board, positions);
     return next === board ? board : loosen(next, positions.keys());
   });
 }
 
-/** Puts things at places. What was deleted from the groups among them comes along. */
-function moveWithDeleted(
-  board: Board,
-  positions: ReadonlyMap<string, Point>,
-  groups: ReadonlySet<string>,
-): Board {
+/** Puts things at places. What was deleted from a group comes along when all that is left in it moves by one way. */
+function moveWithDeleted(board: Board, positions: ReadonlyMap<string, Point>): Board {
   const next = moveItems(board, positions);
-  if (next === board || groups.size === 0) return next;
-  const ways = new Map<string, Point>();
+  if (next === board) return next;
+  const ways = new Map<string, Point | null>();
   for (const { id, groupId } of cardsOf(board)) {
-    if (!groupId || !groups.has(groupId) || ways.has(groupId)) continue;
+    if (!groupId) continue;
     const [from, to] = [itemOf(board, id)!, itemOf(next, id)!];
-    ways.set(groupId, { x: to.x - from.x, y: to.y - from.y });
+    const way = { x: to.x - from.x, y: to.y - from.y };
+    const known = ways.get(groupId);
+    // Places are whole numbers, so one can be rounded up and the other one down.
+    const isSame = !known || (Math.abs(way.x - known.x) <= 1 && Math.abs(way.y - known.y) <= 1);
+    if (known === undefined) ways.set(groupId, way);
+    else if (!isSame) ways.set(groupId, null);
   }
-  return moveDeleted(next, ways);
+  const whole = [...ways].filter((entry): entry is [string, Point] => Boolean(entry[1]?.x || entry[1]?.y));
+  return whole.length > 0 ? moveDeleted(next, new Map(whole)) : next;
 }
 
 /**
@@ -483,7 +485,7 @@ export function drop(
   const before = get().board;
   const under = findNotesUnder(before, positions, groups);
   const changed = commit({ action: "move", groups: () => [...groups, ...joined.map(({ id }) => id)] }, (board) => {
-    let next = moveWithDeleted(board, positions, groups);
+    let next = moveWithDeleted(board, positions);
     for (const id of positions.keys()) {
       if (goesAlong(board, id, positions, groups)) continue;
       next = stick(next, id, under.get(id) ?? null);

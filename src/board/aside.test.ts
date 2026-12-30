@@ -347,6 +347,36 @@ test.each<[string, (from: Board) => void]>([
   expect(placesIn(gone.reduce(restoreItem, now()))).toEqual(placesIn(back));
 });
 
+test.each<[string, (positions: Map<string, { x: number; y: number }>) => void]>([
+  ["the mouse", (positions) => drop(positions)],
+  ["the arrow keys", (positions) => nudge(positions)],
+])("what was deleted comes along when all that is left of a group is moved with %s, without the header", (_, move) => {
+  const all = withThings();
+  const gone = ["h1", "p", "k1"];
+  useApp.setState({ board: deleteItems(all, gone, Date.now()) });
+  // All of the one group and of the other, which has only one note left, and a note in none.
+  move(new Map(Object.entries(shifted(all, ["h0", "h2", "k0", "g0"], 40, 5700))));
+  const back = gone.reduce(restoreItem, now());
+  for (const id of ["h0", "h1", "h2", "p", "k0", "k1"]) {
+    expect([id, ...at(back, id)]).toEqual([id, at(all, id)[0] + 40, at(all, id)[1] + 5700]);
+  }
+  undo();
+  expect(placesIn(gone.reduce(restoreItem, now()))).toEqual(placesIn(all));
+});
+
+test("what was deleted from a group stays when only a part of the group moves, or not all by the same way", () => {
+  const all = withThings();
+  const start = deleteItems(all, ["h1"], Date.now());
+  for (const ways of [
+    shifted(all, ["h0"], 40, 700),
+    { ...shifted(all, ["h0", "h2"], 40, 700), ...shifted(all, ["p"], 40, 720) },
+  ]) {
+    useApp.setState({ board: start });
+    drop(new Map(Object.entries(ways)));
+    expect(at(restoreItem(now(), "h1"), "h1")).toEqual(at(all, "h1"));
+  }
+});
+
 test("what was deleted from a group comes along when it moves to have room for more", () => {
   let start = emptyBoard;
   for (let x = -4; x <= 4; x++) {
