@@ -1,5 +1,8 @@
 import { expect, test } from "vitest";
-import { readCopy } from "./clipboard";
+import { createNote, putNote } from "../board/board";
+import { createPhoto, putPhoto, stick } from "../board/photos";
+import { emptyBoard } from "../board/types";
+import { asText, fromText, readCopy } from "./clipboard";
 import sample from "./sample-board.json";
 
 type Loose = Record<string, any>;
@@ -59,4 +62,57 @@ test("wrong sides, links to nothing, second arrows and unknown fields do no harm
   expect(photo.noteId).toBeNull();
   expect(photo.width).toBeLessThanOrEqual(1200);
   expect(Object.values(copy.notes)[0]).not.toHaveProperty("surprise");
+});
+
+const noteOf = (text: string) => {
+  const copy = fromText(text);
+  return copy && Object.values(copy.notes).map(({ title, body }) => [title, body])[0];
+};
+
+test("the first line of a text is the title when it is short enough", () => {
+  const [short, long] = ["a".repeat(80), "a".repeat(81)];
+  expect(noteOf("Milk")).toEqual(["Milk", ""]);
+  expect(noteOf(`${short}\nrest\n\nmore`)).toEqual([short, "rest\n\nmore"]);
+  expect(noteOf(`${long}\nrest`)).toEqual(["", `${long}\nrest`]);
+  expect(noteOf(`${"🎉".repeat(80)}\nrest`)).toEqual(["🎉".repeat(80), "rest"]);
+  expect(noteOf("🎉".repeat(81))).toEqual(["", "🎉".repeat(81)]);
+});
+
+test("the line breaks of Windows are handled, and a text without anything in it gives no note", () => {
+  expect(noteOf("\r\n \r\nTitle \r\n  - one\r\n\r\n**two**\r\n")).toEqual(["Title", "  - one\n\n**two**"]);
+  expect(noteOf("one\rtwo\vthree")).toEqual(["one", "two\nthree"]);
+  expect(noteOf("cut \ud83d")).toEqual(["cut \ufffd", ""]);
+  expect(noteOf("Title\n\n \n  First paragraph\n\nSecond")).toEqual(["Title", "  First paragraph\n\nSecond"]);
+  for (const text of ["", " ", "\r\n\r\n", "\t\n"]) expect(noteOf(text)).toBeNull();
+});
+
+test("a text of a megabyte is read at once, whatever is in it", () => {
+  for (const part of ["word ", "a", "\n", " ", " \n", "\r\n", "**a** ", "🎉"]) {
+    const text = part.repeat(1_000_000 / part.length);
+    const start = performance.now();
+    fromText(text);
+    fromText(`${text}x`);
+    expect(performance.now() - start, JSON.stringify(part)).toBeLessThan(500);
+  }
+});
+
+test("notes give their texts by their places, and photos their titles", () => {
+  const note = (id: string, x: number, y: number, title: string, body = "") => ({
+    ...createNote(id, { x, y }, 1),
+    ...{ title, body, tags: ["secret"] },
+  });
+  const photo = (id: string, x: number, y: number, title: string) => ({
+    ...createPhoto(id, { x, y }, { file: "a.jpg", pixelWidth: 4, pixelHeight: 3 }, 1),
+    title,
+  });
+  let board = [
+    note("low", 0, 900, "Low", "**bold**\n- [ ] item\n"),
+    note("right", 500, 0, "Right"),
+    note("left", 0, 0, "", "only text"),
+    note("empty", 0, 300, " "),
+  ].reduce(putNote, emptyBoard);
+  board = putPhoto(putPhoto(board, photo("free", 100, 600, "Sea")), photo("none", 0, 700, ""));
+  board = stick(putPhoto(board, photo("on", 20, -50, "On left")), "on", "left");
+  expect(asText(board)).toBe("only text\n\nOn left\n\nRight\n\nSea\n\nLow\n**bold**\n- [ ] item\n");
+  expect(asText(putPhoto(emptyBoard, photo("none", 0, 0, "")))).toBe("");
 });

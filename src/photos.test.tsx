@@ -122,7 +122,7 @@ test("a picture that cannot be stored says why and adds nothing", async () => {
   expect(toast()).toContain("the disk is full: a.jpg");
 });
 
-test("Ctrl+V adds pictures in a free place, but in a text field it stays pasting", async () => {
+test("Ctrl+V adds pictures, but in a text field it stays pasting", async () => {
   const user = await start(sample);
   expect(paste(document.body, [file("a.png")]).defaultPrevented).toBe(true);
   await waitFor(() => expect(photos()).toHaveLength(3));

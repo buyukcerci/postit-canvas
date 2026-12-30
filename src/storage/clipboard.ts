@@ -1,5 +1,6 @@
+import { createNote, putNote } from "../board/board";
 import { sides } from "../board/geometry";
-import type { Arrow, Board, Note, Photo, Side } from "../board/types";
+import { emptyBoard, type Arrow, type Board, type Note, type Photo, type Point, type Side } from "../board/types";
 import { fromImport, toFile } from "./boardFile";
 
 /** Notes and photos on the clipboard, in the format of the notes file. Other programs ignore it. */
@@ -85,4 +86,44 @@ function readArrow({ id, from, to, directed, fromSide, toSide }: Fields): Arrow 
 /** Anything else than a side means that the app chooses one, as in a file. */
 function readSide(value: unknown): Side | null {
   return sides.find((side) => side === value) ?? null;
+}
+
+/**
+ * The same notes for other programs: title and text, from top to bottom and then from left to
+ * right. The titles of the photos on a note come after it.
+ */
+export function asText(copy: Board): string {
+  const byPlace = (a: Point, b: Point) => a.y - b.y || a.x - b.x;
+  const photos = Object.values(copy.photos).sort(byPlace);
+  const items = [...Object.values(copy.notes), ...photos.filter(({ noteId }) => !noteId)].sort(byPlace);
+  const texts = items.flatMap((item) => {
+    if (!("body" in item)) return [item.title];
+    const lines = [item.title, item.body].filter((text) => text.trim());
+    return [lines.join("\n"), ...photos.filter(({ noteId }) => noteId === item.id).map(({ title }) => title)];
+  });
+  return texts.filter((text) => text.trim()).join("\n\n");
+}
+
+/** A longer first line is no title but the start of a text. */
+const LONGEST_TITLE = 80;
+
+const EMPTY_LINES = /^(?:[^\S\n]*\n)+/;
+
+/** A note with the text of another program, or null when there is nothing in it. */
+export function fromText(text: string): Board | null {
+  const lines = text
+    // The second one is how Word breaks a line within a paragraph.
+    .replace(/\r\n?|\v/g, "\n")
+    // Half of a character cannot be saved.
+    .replace(/\p{Surrogate}/gu, "\ufffd")
+    // Empty lines around the text.
+    .replace(EMPTY_LINES, "")
+    .trimEnd();
+  if (!lines) return null;
+  const end = lines.indexOf("\n");
+  const first = (end < 0 ? lines : lines.slice(0, end)).trim();
+  // Counted as they are seen: an emoji is one character, but two in the length.
+  const isTitle = first.length <= 2 * LONGEST_TITLE && [...first].length <= LONGEST_TITLE;
+  const body = !isTitle ? lines : end < 0 ? "" : lines.slice(end + 1).replace(EMPTY_LINES, "");
+  return putNote(emptyBoard, { ...createNote("text", { x: 0, y: 0 }, 0), title: isTitle ? first : "", body });
 }
