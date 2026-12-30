@@ -279,6 +279,12 @@ export function readBody(body: string): Block[] {
   return blocks;
 }
 
+/** Ticks or unticks a checklist item. Only the one character between its brackets changes. */
+export function toggleBox(body: string, box: number): string {
+  if (!/^\[[ xX]\]$/.test(body.slice(box - 1, box + 2))) return body;
+  return body.slice(0, box) + (body[box] === " " ? "x" : " ") + body.slice(box + 1);
+}
+
 const known = new Map<string, { body: string; blocks: Block[] }>();
 
 /**

@@ -32,6 +32,7 @@ import {
   removeFromGroup,
   takenRects,
 } from "../board/groups";
+import { toggleBox } from "../board/markup";
 import { addBoard } from "../board/merge";
 import { emptyBoard, type Board, type Group, type Point, type Side } from "../board/types";
 import type { SaveStatus } from "../storage/autosave";
@@ -276,6 +277,13 @@ export function addNote(center: Point, options: { avoidOthers?: boolean } = {}):
 export function writeNote(id: string, text: Partial<NoteText>): void {
   commit({ action: "edit note", joinAs: `edit ${id}` }, (board) =>
     editNote(board, id, text, Date.now()),
+  );
+}
+
+/** Ticks or unticks the checklist item whose box is at this place in the text. Each click is a step. */
+export function tick(id: string, box: number): void {
+  commit({ action: "tick item" }, (board) =>
+    editNote(board, id, { body: toggleBox(board.notes[id]?.body ?? "", box) }, Date.now()),
   );
 }
 

@@ -1,5 +1,6 @@
 import { Fragment, memo } from "react";
 import { readNote, type Block, type Item, type Span } from "../board/markup";
+import { tick } from "../state/store";
 
 const elements = { bold: "strong", italic: "em", strike: "s" } as const;
 /** The title of the note is an h3, and the headings in its text are below it. */
@@ -23,14 +24,15 @@ function BlockView({ id, block }: { id: string; block: Block }) {
   return (
     <ul className="text-list">
       {block.items.map((item, index) => (
-        <ItemView key={index} labelId={`text-${id}-${item.box}`} item={item} />
+        <ItemView key={index} noteId={id} item={item} />
       ))}
     </ul>
   );
 }
 
-function ItemView({ labelId, item }: { labelId: string; item: Item }) {
-  const { indent, checked, content } = item;
+function ItemView({ noteId, item }: { noteId: string; item: Item }) {
+  const { indent, checked, box, content } = item;
+  const labelId = `text-${noteId}-${box}`;
   return (
     <li className={checked ? "text-item is-checked" : "text-item"}>
       {indent && <span className="text-indent">{indent}</span>}
@@ -39,10 +41,17 @@ function ItemView({ labelId, item }: { labelId: string; item: Item }) {
       ) : (
         <input
           type="checkbox"
-          className="text-box"
+          className="text-box nodrag"
           aria-labelledby={labelId}
           checked={checked}
-          disabled
+          onChange={() => tick(noteId, box)}
+          // The box never takes the keyboard, so Delete, N and the others go on working on
+          // the canvas, and a note that is open for writing stays open.
+          tabIndex={-1}
+          onMouseDown={(event) => event.preventDefault()}
+          // For the canvas these would be clicks on the note.
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
         />
       )}
       <span id={checked === null ? undefined : labelId} className="text-item-content">

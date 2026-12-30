@@ -35,6 +35,8 @@ The text of a note can have six formats, written with a few signs of Markdown:
 
 You do not have to type the signs. While you write the text of a note, a bar at the bottom of the window has a button for each format; a second click takes the format away. Ctrl+B and Ctrl+I do the same for bold and italic. Without a selection they work on the word at the cursor; at the end of a formatted text they end the format, so that you can write on without it. Enter in a list starts the next item, and Enter in an empty item ends the list.
 
+Click the box of a checklist item to tick or untick it. The note does not have to be open or selected.
+
 The signs are visible while you write, and the note shows the finished look afterwards. Everything else, such as links, HTML and numbered lines, is shown as it was typed. The notes file holds the text with its signs, so nothing changes in it. Titles and tags are plain text.
 
 ## Where the notes are

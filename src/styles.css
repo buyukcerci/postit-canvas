@@ -329,6 +329,7 @@ h5.text-heading {
 
 .text-box {
   accent-color: var(--action);
+  cursor: pointer;
 }
 
 .text-item-content {

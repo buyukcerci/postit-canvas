@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { readBody, readNote, type Block, type Span } from "./markup";
+import { readBody, readNote, toggleBox, type Block, type Span } from "./markup";
 
 const signs = { bold: "b", italic: "i", strike: "s" } as const;
 const show = (spans: Span[]): string =>
@@ -70,6 +70,13 @@ test("the place of a box is the character between its brackets", () => {
   const boxes = readBody(body).flatMap((block) => (block.kind === "list" ? block.items : []));
   expect(boxes.map(({ box }) => body.slice(box - 1, box + 2))).toEqual(["[ ]", "[x]", "[ ]"]);
   expect(boxes.map(({ checked }) => checked)).toEqual([false, true, false]);
+});
+
+test("ticking changes the one character of the box and nothing else", () => {
+  expect(toggleBox("a\n- [ ] b", 5)).toBe("a\n- [x] b");
+  expect(toggleBox("- [X] ğ", 3)).toBe("- [ ] ğ");
+  expect(toggleBox("- [ ] b", 4)).toBe("- [ ] b");
+  expect(toggleBox("", 3)).toBe("");
 });
 
 test("spaces and empty lines around formatted lines are kept", () => {

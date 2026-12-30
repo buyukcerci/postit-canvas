@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { App } from "../App";
+import { drag } from "../test/drag";
 import { addNote, nudge, select, stopEditing, useApp, writeNote } from "../state/store";
 
 const nodeOf = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
@@ -64,6 +66,62 @@ test("signs in the title and in tags stay as they are, and text never becomes HT
   expect(within(nodeOf(id)).getByText("*tag*")).toBeTruthy();
   expect(nodeOf(id).querySelector("img, a")).toBeNull();
   expect(nodeOf(id).querySelectorAll("strong")).toHaveLength(2);
+});
+
+const box = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+const textOf = (id: string) => useApp.getState().board.notes[id]!.body;
+
+test("a click on a box ticks the item, and that is all it does", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  const body = "😀 [ ]\n- [ ] süt\n  * [x] süt **ışık**\n- [ ] ";
+  const id = showNote(body);
+  const { x, y } = useApp.getState().board.notes[id]!;
+  const steps = useApp.getState().past.length;
+
+  await user.click(box("süt"));
+  expect(textOf(id)).toBe(body.replace("[ ] süt", "[x] süt"));
+  expect(box("süt").checked).toBe(true);
+  await user.click(box("süt ışık"));
+  expect(textOf(id)).toBe(body.replace("[ ] süt", "[x] süt").replace("* [x]", "* [ ]"));
+  // One step for each click, however quick they are.
+  expect(useApp.getState().past).toHaveLength(steps + 2);
+
+  drag(box("süt"), { x: 300, y: 300 }, { x: 400, y: 400 });
+  expect(useApp.getState()).toMatchObject({ selection: new Set(), editing: null });
+  expect(useApp.getState().board.notes[id]).toMatchObject({ x, y });
+
+  await user.keyboard("{Control>}zz{/Control}");
+  expect(textOf(id)).toBe(body);
+  // Twice is back where it was, and not a double-click on the note.
+  await user.dblClick(box("süt"));
+  expect(textOf(id)).toBe(body);
+  expect(useApp.getState().editing).toBeNull();
+});
+
+test("a box does not take the keyboard from the canvas or from an open note", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  const list = showNote("- [ ] süt");
+  const other = showNote("other");
+  act(() => select([other]));
+  await user.click(box("süt"));
+  expect(document.activeElement).not.toBe(box("süt"));
+  expect(box("süt").tabIndex).toBe(-1);
+  expect([...useApp.getState().selection]).toEqual([other]);
+
+  await user.keyboard("{Enter}{Enter}");
+  await user.keyboard("!");
+  await user.click(box("süt"));
+  await user.keyboard("?");
+  expect(textOf(other)).toBe("!?other");
+  expect(textOf(list)).toBe("- [ ] süt");
+
+  await user.keyboard("{Escape}");
+  await user.click(box("süt"));
+  await user.keyboard("{Delete}");
+  expect(useApp.getState().board.notes[other]).toBeUndefined();
+  expect(useApp.getState().board.notes[list]).toBeTruthy();
 });
 
 test("the page keeps the text of a note when it moves or another note changes", () => {
