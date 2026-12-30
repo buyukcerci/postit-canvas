@@ -1,6 +1,6 @@
 import type { Edge } from "@xyflow/react";
 import { NOTE_HEIGHT, NOTE_WIDTH } from "../board/geometry";
-import { COLLAPSED_SIZE, visibleEnd } from "../board/groups";
+import { bundleArrows, COLLAPSED_SIZE, visibleEnd } from "../board/groups";
 import { noteTitle } from "../board/text";
 import type { Arrow, Board, Point, Side } from "../board/types";
 import type { AppState } from "../state/store";
@@ -42,19 +42,8 @@ export function createEdgeBuilder(): (input: Pick<AppState, "board" | "selection
   let previous = new Map<string, CanvasEdge>();
 
   return ({ board, selection }) => {
-    const bundles = new Map<string, { from: string; to: string; arrows: Arrow[] }>();
-    for (const arrow of Object.values(board.arrows)) {
-      const from = visibleEnd(board, arrow.from);
-      const to = visibleEnd(board, arrow.to);
-      if (from === to) continue;
-      const key = from < to ? `${from} ${to}` : `${to} ${from}`;
-      const bundle = bundles.get(key);
-      if (bundle) bundle.arrows.push(arrow);
-      else bundles.set(key, { from, to, arrows: [arrow] });
-    }
-
     const next = new Map<string, CanvasEdge>();
-    for (const [key, { from, to, arrows }] of bundles) {
+    for (const [key, { from, to, arrows }] of bundleArrows(board)) {
       const id = arrows.length === 1 ? arrows[0]!.id : key;
       const selected = selection.has(id);
       const label =

@@ -1,5 +1,7 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { groupFrames } from "../board/groups";
 import {
+  addImported,
   addNote,
   connectNotes,
   deleteSelection,
@@ -7,6 +9,7 @@ import {
   drop,
   groupSelection,
   redo,
+  removeSelectionFromGroup,
   restore,
   select,
   selectAll,
@@ -197,6 +200,91 @@ test("an arrow that leaves a collapsed group stays selected", () => {
   select([arrow!]);
   redo();
   expect([...state().selection]).toEqual([arrow]);
+});
+
+describe("an arrow that a collapsed group merges with another one is not selected any more", () => {
+  /** Notes a and b are in a group and both have an arrow to c, which also has one to d. */
+  function start() {
+    const [a, b, c, d] = ["A", "B", "C", "D"].map(newNote) as [string, string, string, string];
+    [a, b].forEach((id, index) => drop(new Map([[id, { x: index * 300, y: 0 }]])));
+    drop(new Map([[c, { x: 900, y: 0 }]]));
+    drop(new Map([[d, { x: 900, y: 600 }]]));
+    connectNotes(a, c);
+    connectNotes(b, c);
+    connectNotes(c, d);
+    const [ac, bc, cd] = Object.keys(state().board.arrows) as [string, string, string];
+    select([a, b]);
+    groupSelection();
+    stopEditing();
+    return { a, b, c, d, ac, bc, cd, group: state().board.notes[a]!.groupId! };
+  }
+  /** What is left of the selection cannot reach the merged arrows. */
+  function expectOnly(left: string[], arrows: string[]) {
+    expect([...state().selection]).toEqual(left);
+    deleteSelection();
+    expect(Object.keys(state().board.arrows)).toEqual(arrows);
+  }
+
+  test("through redo, while the one that is drawn on its own stays selected", () => {
+    const { ac, bc, cd, group } = start();
+    toggleCollapsed(group);
+    undo();
+    select([ac, bc, cd]);
+    redo();
+    expectOnly([cd], [ac, bc]);
+  });
+
+  test("through undo", () => {
+    const { ac, bc, cd, group } = start();
+    toggleCollapsed(group);
+    toggleCollapsed(group);
+    select([ac, cd]);
+    undo();
+    expectOnly([cd], [ac, bc]);
+  });
+
+  test("when a note moves into the collapsed group", () => {
+    const { b, ac, bc, cd, group } = start();
+    select([b]);
+    removeSelectionFromGroup();
+    toggleCollapsed(group);
+    select([ac, cd]);
+    const { x, y } = groupFrames(state().board).get(group)!;
+    drop(new Map([[b, { x: x - 100, y: y - 60 }]]));
+    expect(state().board.notes[b]!.groupId).toBe(group);
+    expectOnly([cd], [ac, bc]);
+  });
+
+  test("when an import adds an arrow", () => {
+    const { ac, bc, cd, group } = start();
+    const file = state().board;
+    select([bc]);
+    deleteSelection();
+    toggleCollapsed(group);
+    select([ac]);
+    addImported(file);
+    expect(Object.keys(state().board.arrows).sort()).toEqual([ac, bc, cd].sort());
+    expect([...state().selection]).toEqual([]);
+  });
+
+  test("through select all", () => {
+    const { c, d, ac, bc, group } = start();
+    toggleCollapsed(group);
+    select([ac, bc]);
+    selectAll();
+    expect(new Set(state().selection)).toEqual(new Set([c, d, group]));
+  });
+
+  test("and it stays selected when it is the only arrow of the group to that note", () => {
+    const { ac, bc, cd, group } = start();
+    select([bc]);
+    deleteSelection();
+    toggleCollapsed(group);
+    undo();
+    select([ac]);
+    redo();
+    expectOnly([ac], [cd]);
+  });
 });
 
 test("an arrow dropped on a group gets a hint that fits the group", () => {

@@ -10,7 +10,7 @@ import {
   union,
 } from "./geometry";
 import { tagKey } from "./text";
-import type { Board, Group, Note, Point, Rect } from "./types";
+import type { Arrow, Board, Group, Note, Point, Rect } from "./types";
 
 export const FRAME_PADDING = 18;
 export const FRAME_HEADER = 40;
@@ -33,6 +33,29 @@ export function hiddenIn(board: Board, note: Note): Group | undefined {
 /** Where an arrow to the note ends on the canvas: at the note, or at the collapsed group that hides it. */
 export function visibleEnd(board: Board, noteId: string): string {
   return hiddenIn(board, board.notes[noteId]!)?.id ?? noteId;
+}
+
+/** Arrows that are drawn as one line, because they have the same two ends on the canvas. */
+export interface Bundle {
+  /** The ends of the first arrow. */
+  from: string;
+  to: string;
+  arrows: Arrow[];
+}
+
+/** The lines on the canvas by their two ends. Arrows inside of a collapsed group have none. */
+export function bundleArrows(board: Board): Map<string, Bundle> {
+  const bundles = new Map<string, Bundle>();
+  for (const arrow of Object.values(board.arrows)) {
+    const from = visibleEnd(board, arrow.from);
+    const to = visibleEnd(board, arrow.to);
+    if (from === to) continue;
+    const key = from < to ? `${from} ${to}` : `${to} ${from}`;
+    const bundle = bundles.get(key);
+    if (bundle) bundle.arrows.push(arrow);
+    else bundles.set(key, { from, to, arrows: [arrow] });
+  }
+  return bundles;
 }
 
 /**

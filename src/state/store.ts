@@ -18,6 +18,7 @@ import {
 import { centerOf, findFreeSpot, NOTE_HEIGHT, NOTE_WIDTH, noteRect } from "../board/geometry";
 import {
   addToGroup,
+  bundleArrows,
   changeGroup,
   createGroup,
   deleteGroups,
@@ -28,7 +29,6 @@ import {
   hiddenIn,
   removeFromGroup,
   takenRects,
-  visibleEnd,
 } from "../board/groups";
 import { addBoard } from "../board/merge";
 import { emptyBoard, type Board, type Group, type Point, type Side } from "../board/types";
@@ -187,20 +187,23 @@ export function hideToast(): void {
   set({ toast: null });
 }
 
-/** Whether something with this id can be seen, and so selected or edited. */
+/** Whether a note or group with this id can be seen, and so selected or edited. */
 function isOnCanvas(board: Board, id: string): boolean {
   const note = board.notes[id];
-  if (note) return !hiddenIn(board, note);
-  const arrow = board.arrows[id];
-  // Between two notes in the same collapsed group nothing is drawn.
-  if (arrow) return visibleEnd(board, arrow.from) !== visibleEnd(board, arrow.to);
-  return Boolean(board.groups[id]);
+  return note ? !hiddenIn(board, note) : Boolean(board.groups[id]);
+}
+
+/** The arrows that are drawn on their own. One of several in the same line cannot be selected. */
+function singleArrows(board: Board): Set<string> {
+  const bundles = [...bundleArrows(board).values()];
+  return new Set(bundles.flatMap(({ arrows }) => (arrows.length === 1 ? [arrows[0]!.id] : [])));
 }
 
 /** Drops things from the selection and the editor that are no longer on the canvas. */
 function withoutMissing(board: Board): Partial<AppState> {
   const { selection, editing } = get();
-  const kept = [...selection].filter((id) => isOnCanvas(board, id));
+  const singles = selectedArrowIds({ board, selection }).length > 0 && singleArrows(board);
+  const kept = [...selection].filter((id) => isOnCanvas(board, id) || (singles && singles.has(id)));
   return {
     selection: kept.length === selection.size ? selection : new Set(kept),
     editing: editing && isOnCanvas(board, editing.id) ? editing : null,
