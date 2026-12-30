@@ -47,7 +47,7 @@ export function centerOf(rect: Rect): Point {
   return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
 }
 
-const sides: Side[] = ["right", "left", "bottom", "top"];
+export const sides: Side[] = ["right", "left", "bottom", "top"];
 
 /** The middle of a side, or a place that far outside of it. */
 export function dotOf(rect: Rect, side: Side, outside = 0): Point {

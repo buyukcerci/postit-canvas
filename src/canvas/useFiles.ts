@@ -1,5 +1,5 @@
 import { useReactFlow } from "@xyflow/react";
-import { useCallback, useEffect, type DragEvent } from "react";
+import { useCallback, type DragEvent } from "react";
 import { rectOf } from "../board/cards";
 import { union } from "../board/geometry";
 import { useApp } from "../state/store";
@@ -22,24 +22,9 @@ export function useAddFiles(): (files: File[]) => void {
   );
 }
 
-/** Picture files that are dropped on the canvas or pasted. Gives what the canvas has to listen to. */
+/** Picture files that are dropped on the canvas. Gives what the canvas has to listen to. */
 export function useFiles() {
   const { screenToFlowPosition } = useReactFlow();
-  const add = useAddFiles();
-
-  useEffect(() => {
-    const onPaste = (event: ClipboardEvent) => {
-      const files = [...(event.clipboardData?.files ?? [])];
-      const target = event.target instanceof Element ? event.target : null;
-      // In a text field pasting belongs to the field, and a dialog lies over the canvas.
-      if (files.length === 0 || target?.closest("input, textarea")) return;
-      if (document.querySelector("dialog[open]")) return;
-      event.preventDefault();
-      add(files);
-    };
-    window.addEventListener("paste", onPaste);
-    return () => window.removeEventListener("paste", onPaste);
-  }, [add]);
 
   return {
     onDragOver(event: DragEvent) {

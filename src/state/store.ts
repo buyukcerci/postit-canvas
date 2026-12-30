@@ -16,6 +16,7 @@ import {
   type NoteText,
 } from "../board/board";
 import { cardIds, cardsOf, groupIdOf, itemOf, moveItems, rectOf } from "../board/cards";
+import { asNew } from "../board/copies";
 import {
   centerOf,
   contains,
@@ -384,6 +385,18 @@ export function addPhotos(
   const { board } = get();
   select(ids.map((id) => hiddenIn(board, id)?.id ?? id));
   return ids;
+}
+
+/** Adds the notes and photos of a copy with their middle at `center`, and selects them. */
+export function paste(copy: Board, center: Point): void {
+  const { notes, photos, arrows } = asNew(copy, center, Date.now());
+  commit({ action: "paste" }, (board) => ({
+    ...board,
+    notes: { ...board.notes, ...notes },
+    photos: { ...board.photos, ...photos },
+    arrows: { ...board.arrows, ...arrows },
+  }));
+  select([...Object.keys(notes), ...Object.keys(photos)]);
 }
 
 /** The note at a place on the canvas, the upper one of several. */

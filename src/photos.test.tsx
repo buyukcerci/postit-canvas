@@ -40,7 +40,7 @@ function dropFiles(files: File[], at: { x: number; y: number }, target: Element 
 }
 
 function paste(target: Element, files: File[]) {
-  const event = createEvent.paste(target, { clipboardData: { files } });
+  const event = createEvent.paste(target, { clipboardData: { files, getData: () => "" } });
   fireEvent(target, event);
   return event;
 }

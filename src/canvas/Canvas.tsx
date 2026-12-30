@@ -35,6 +35,7 @@ import { createNodeBuilder, type CanvasNode, type DragPositions } from "./nodes"
 import { arrowBoxes, createOuterEdgeBuilder, everywhere, findOuterArrows } from "./outerArrows";
 import { PhotoNode } from "./PhotoNode";
 import { useCanvasView } from "./useCanvasView";
+import { useClipboard } from "./useClipboard";
 import { useFiles } from "./useFiles";
 import { useNewArrow } from "./useNewArrow";
 import { loadViewport, MAX_ZOOM, MIN_ZOOM, saveViewport } from "./viewport";
@@ -114,6 +115,7 @@ export function Canvas() {
   const { screenToFlowPosition } = useReactFlow();
   const view = useCanvasView();
   const files = useFiles();
+  useClipboard();
 
   const nodes = useMemo(
     () =>
