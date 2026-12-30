@@ -8,6 +8,17 @@ test("the sample file goes through the app unchanged", () => {
   expect(toFile(fromFile(sample as BoardFile))).toEqual(sample);
 });
 
+test("a deleted photo from a file that was changed by hand has an allowed size too", () => {
+  const file = structuredClone(sample) as BoardFile;
+  const [entry] = file.deletedPhotos;
+  const withWidth = (id: string, width: number) => ({ ...entry!, photo: { ...entry!.photo, id, width } });
+  file.deletedPhotos = [withWidth("wide", 90000), withWidth("thin", 1), withWidth("normal", 240)];
+  const { deletedPhotos } = fromFile(file);
+  expect(deletedPhotos.wide!.photo.width).toBe(1200);
+  expect(deletedPhotos.thin!.photo.width).toBe(96);
+  expect(deletedPhotos.normal).toEqual(file.deletedPhotos[2]);
+});
+
 test("photos never point to something that is not there, and have an allowed size", () => {
   const file = structuredClone(sample) as BoardFile;
   file.photos[0]!.noteId = "nothing";

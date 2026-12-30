@@ -47,7 +47,12 @@ export function fromFile(file: BoardFile): Board {
     arrows: byId(file.arrows.filter(({ from, to }) => isHere(from) && isHere(to))),
     deleted: Object.fromEntries(file.deleted.map((entry) => [entry.note.id, entry])),
     photos,
-    deletedPhotos: Object.fromEntries(file.deletedPhotos.map((entry) => [entry.photo.id, entry])),
+    deletedPhotos: Object.fromEntries(
+      file.deletedPhotos.map(({ photo, ...entry }) => {
+        const width = photoWidth(photo, photo.width);
+        return [photo.id, { photo: { ...photo, width }, ...entry }];
+      }),
+    ),
   });
 }
 

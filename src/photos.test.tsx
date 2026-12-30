@@ -1,10 +1,10 @@
-import { act, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createNote, putNote } from "./board/board";
 import { rectOf } from "./board/cards";
-import { changeGroup, createGroup } from "./board/groups";
+import { changeGroup, createGroup, groupFrames } from "./board/groups";
 import { createPhoto, putPhoto, stick } from "./board/photos";
 import { emptyBoard, type Board } from "./board/types";
 import { createNodeBuilder } from "./canvas/nodes";
@@ -65,6 +65,33 @@ test("pictures land where they are dropped, in one step, and lie beside each oth
   expect(toast()).toContain("3 photos added.");
   act(undo);
   expect(photos()).toEqual([]);
+});
+
+test("pictures dropped on a collapsed group are in it, and the message says where they went", async () => {
+  const inGroup = createGroup(putNote(emptyBoard, note("n", 400, 200)), "g", "Trip", ["n"]);
+  await start(changeGroup(inGroup, "g", { collapsed: true }));
+  const box = groupFrames(board()).get("g")!;
+  const at = { x: box.x + 30, y: box.y + 20 };
+  dropFiles([file("a.jpg")], at);
+  await waitFor(() => expect(photos()).toMatchObject([{ groupId: "g" }]));
+  await waitFor(() => expect(toast()).toMatch(/^1 photo added to Trip\./));
+  expect([...useApp.getState().selection]).toEqual(["g"]);
+  fireEvent.click(within(screen.getByRole("status", { name: "Last action" })).getByRole("button", { name: "Undo" }));
+  expect(photos()).toEqual([]);
+
+  backend.pictures = { "letter.pdf": { status: "foreign" } };
+  dropFiles(["b.jpg", "letter.pdf", "c.jpg"].map(file), at);
+  await waitFor(() => expect(photos()).toHaveLength(2));
+  expect(photos()).toMatchObject([{ groupId: "g" }, { groupId: "g" }]);
+  await waitFor(() => expect(toast()).toMatch(/^2 photos added to Trip\. Not a .*: letter\.pdf\./));
+  expect([...useApp.getState().selection]).toEqual(["g"]);
+
+  // An open group shows them itself.
+  act(() => useApp.setState({ board: changeGroup(board(), "g", { collapsed: false }) }));
+  dropFiles([file("d.jpg")], at);
+  await waitFor(() => expect(photos()).toHaveLength(3));
+  await waitFor(() => expect(toast()).toBe(""));
+  expect([...useApp.getState().selection]).toEqual([photos()[2]!.id]);
 });
 
 test("the good files are added and the message names the others", async () => {

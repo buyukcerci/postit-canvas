@@ -10,7 +10,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::show_window;
 
-/// The page saves within 5 seconds or asks the user. After this time it is taken for dead.
+/// The page saves within 5 seconds, or shows the window and leaves it to the user. After this
+/// time it is taken for dead.
 const PAGE_PATIENCE: Duration = Duration::from_secs(10);
 
 /// Whether there is an icon that can bring a hidden window back.

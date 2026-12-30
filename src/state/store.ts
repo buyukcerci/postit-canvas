@@ -115,8 +115,15 @@ export interface AppState {
   saveStatus: SaveStatus;
   /** What the user wanted to do when the last changes could not be saved. */
   askBeforeClosing: Leaving | null;
+  /**
+   * The app ends as soon as all photos are added. When some could not be, it says which
+   * ones and leaves it to the user.
+   */
+  leavingAfterPhotos: { how: Leaving; problems: string[] | null } | null;
   /** The window goes to the tray for the first time. */
   explainTray: boolean;
+  /** The window is hidden, so nobody can read a message now. */
+  isInTray: boolean;
   /** A file is being exported or imported, or the user is choosing one. */
   isTransferring: boolean;
   transferResult: TransferResult | null;
@@ -141,7 +148,9 @@ export const initialState: AppState = {
   notice: null,
   saveStatus: { kind: "saved", backupProblem: null },
   askBeforeClosing: null,
+  leavingAfterPhotos: null,
   explainTray: false,
+  isInTray: false,
   isTransferring: false,
   transferResult: null,
   pendingImport: null,
@@ -307,9 +316,9 @@ export function addNote(center: Point, options: { avoidOthers?: boolean } = {}):
 }
 
 /**
- * Adds photos as one step and selects them. The middle of the first one is at `center`. There
- * it sticks to a note or becomes a part of a group. The others lie beside it: in the same
- * group, or else in free places.
+ * Adds photos as one step and selects them, or the collapsed group that hides them. The middle
+ * of the first one is at `center`. There it sticks to a note or becomes a part of a group. The
+ * others lie beside it: in the same group, or else in free places.
  */
 export function addPhotos(
   pictures: Picture[],
@@ -341,7 +350,8 @@ export function addPhotos(
     }
     return next;
   });
-  select(ids);
+  const { board } = get();
+  select(ids.map((id) => hiddenIn(board, id)?.id ?? id));
   return ids;
 }
 

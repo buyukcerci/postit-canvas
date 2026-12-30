@@ -1,4 +1,5 @@
 import type { Point } from "../board/types";
+import { groupName, hiddenIn } from "../board/groups";
 import type { Picture } from "../board/photos";
 import { addPhotos, countPhotos, picturesArrived, useApp } from "../state/store";
 import { backend } from "./session";
@@ -14,6 +15,20 @@ const reasons = {
 
 /** One after the other: what is added first is on the canvas first. */
 let lastFiles: Promise<unknown> = Promise.resolve();
+/** How many times files were given that are not on the canvas yet. */
+let waiting = 0;
+/** What went wrong since there was last nothing to add. */
+let allProblems: string[] = [];
+
+export function isAddingPhotos(): boolean {
+  return waiting > 0;
+}
+
+/** Waits until there is nothing more to add, and tells what could not be added. */
+export async function photosAdded(): Promise<string[]> {
+  while (waiting > 0) await lastFiles;
+  return allProblems;
+}
 
 /** Adds the pictures among the files and says which files are none. Gives the ids of the photos. */
 export function addFiles(
@@ -21,8 +36,13 @@ export function addFiles(
   center: Point,
   options: { avoidOthers?: boolean } = {},
 ): Promise<string[]> {
+  if (files.length === 0) return Promise.resolve([]);
+  if (waiting === 0) allProblems = [];
+  waiting++;
   const added = lastFiles.then(() => addNow(files, center, options));
-  lastFiles = added.catch(() => {});
+  lastFiles = added
+    .catch((error) => void allProblems.push(String(error)))
+    .finally(() => waiting--);
   return added;
 }
 
@@ -31,7 +51,6 @@ async function addNow(
   center: Point,
   options: { avoidOthers?: boolean },
 ): Promise<string[]> {
-  if (files.length === 0) return [];
   const pictures: Picture[] = [];
   /** The names of the files by the reason why they are not added. */
   const problems = new Map<string, string[]>();
@@ -59,12 +78,16 @@ async function addNow(
   // The same picture may be missing in another photo.
   if (pictures.length > 0) picturesArrived();
   const ids = pictures.length > 0 ? addPhotos(pictures, center, options) : [];
+  // In a collapsed group nothing else shows where they are.
+  const group = ids[0] && hiddenIn(useApp.getState().board, ids[0]);
   const texts = [];
-  if (ids.length > 1 || problems.size > 0) {
-    texts.push(ids.length > 0 ? `${countPhotos(ids.length)} added.` : "Nothing was added.");
+  if (ids.length > 1 || problems.size > 0 || group) {
+    const place = group ? ` to ${groupName(group)}` : "";
+    texts.push(ids.length > 0 ? `${countPhotos(ids.length)} added${place}.` : "Nothing was added.");
   }
-  for (const [reason, names] of problems) texts.push(`${reason}: ${names.join(", ")}.`);
-  const text = texts.join(" ");
+  const reported = [...problems].map(([reason, names]) => `${reason}: ${names.join(", ")}.`);
+  allProblems.push(...reported);
+  const text = [...texts, ...reported].join(" ");
   useApp.setState({ toast: text ? { text, canUndo: ids.length > 0 } : null });
   return ids;
 }

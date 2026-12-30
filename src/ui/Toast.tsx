@@ -7,12 +7,14 @@ const MS_PER_LETTER = 60;
 
 export function Toast() {
   const toast = useApp((state) => state.toast);
+  const isInTray = useApp((state) => state.isInTray);
 
   useEffect(() => {
-    if (!toast) return;
+    // Photos can still be added there, and the user has to hear when one could not be.
+    if (!toast || isInTray) return;
     const timer = setTimeout(hideToast, Math.max(VISIBLE_MS, toast.text.length * MS_PER_LETTER));
     return () => clearTimeout(timer);
-  }, [toast]);
+  }, [toast, isInTray]);
 
   return (
     // Always there, because screen readers announce only changes inside a known region.

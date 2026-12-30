@@ -7,6 +7,7 @@ import { FormatBar } from "./ui/FormatBar";
 import { Help } from "./ui/Help";
 import { ImportQuestion } from "./ui/ImportQuestion";
 import { LargePhoto } from "./ui/LargePhoto";
+import { LeavingAfterPhotos } from "./ui/LeavingAfterPhotos";
 import { Messages } from "./ui/Messages";
 import { SelectionBar } from "./ui/SelectionBar";
 import { SettingsDialog } from "./ui/SettingsDialog";
@@ -47,6 +48,7 @@ function Desk() {
       <LargePhoto />
       <ImportQuestion />
       <TrayExplanation />
+      <LeavingAfterPhotos />
       <CloseQuestion />
     </main>
   );

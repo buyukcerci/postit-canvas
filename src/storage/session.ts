@@ -4,6 +4,7 @@ import { showLook } from "../look";
 import { createAutosave, type Autosave } from "./autosave";
 import { tauriBackend, type Backend, type Settings } from "./backend";
 import { fromFile, toFile } from "./boardFile";
+import { isAddingPhotos, photosAdded } from "./photos";
 
 /** Closing waits this long for a save before the user is asked what to do. */
 const CLOSE_PATIENCE_MS = 5000;
@@ -20,6 +21,7 @@ export async function openBoard(use: Backend = tauriBackend): Promise<void> {
   await backend.onQuit(() => void leave("quit"));
   // Whoever shuts down the computer leaves the window first.
   window.addEventListener("blur", saveOnBlur);
+  window.addEventListener("focus", isSeen);
   await Promise.all([loadSettings(), load()]);
 }
 
@@ -61,13 +63,17 @@ export async function load(): Promise<void> {
 }
 
 const saveOnBlur = () => void saveNow();
+const isSeen = () => useApp.setState({ isInTray: false });
 
 export function saveNow(): Promise<boolean> {
   return autosave?.flush() ?? Promise.resolve(true);
 }
 
-/** The close button hides the window or ends the app, whatever is set. Quitting always ends it. */
-export async function leave(how: Leaving): Promise<void> {
+/**
+ * The close button hides the window or ends the app, whatever is set. Quitting always ends it.
+ * Before the end the photos that are being added are finished, unless the user gives them up.
+ */
+export async function leave(how: Leaving, { withoutPhotos = false } = {}): Promise<void> {
   // Lets a field hand over what was typed in it, such as an unfinished tag. It gets the
   // focus back at once, so that a user who returns to the window can go on writing.
   const field = document.activeElement;
@@ -75,6 +81,14 @@ export async function leave(how: Leaving): Promise<void> {
     field.blur();
     field.focus({ preventScroll: true });
   }
+  const { leavingAfterPhotos } = useApp.getState();
+  if (leavingAfterPhotos && !leavingAfterPhotos.problems && !withoutPhotos) {
+    // Asked a second time. The window says what the app is waiting for.
+    await backend.show();
+    return;
+  }
+  if (endsApp(how) && isAddingPhotos() && !withoutPhotos && !(await finishPhotos(how))) return;
+
   const patience = new Promise<boolean>((done) => setTimeout(done, CLOSE_PATIENCE_MS, false));
   if (!(await Promise.race([saveNow(), patience]))) {
     useApp.setState({ askBeforeClosing: how });
@@ -82,16 +96,36 @@ export async function leave(how: Leaving): Promise<void> {
     return;
   }
 
-  const { settings, hasTray, phase } = useApp.getState();
   useApp.setState({ askBeforeClosing: null });
-  if (how === "quit" || !settings.closeToTray || !hasTray || phase.status !== "ready") {
-    return endApp();
+  if (endsApp(how)) {
+    // More files may have been dropped during the save.
+    return isAddingPhotos() && !withoutPhotos ? leave(how) : endApp();
   }
-  if (!settings.trayExplained) {
+  if (!useApp.getState().settings.trayExplained) {
     useApp.setState({ explainTray: true });
     return;
   }
   await hideToTray();
+}
+
+function endsApp(how: Leaving): boolean {
+  const { settings, hasTray, phase } = useApp.getState();
+  return how === "quit" || !settings.closeToTray || !hasTray || phase.status !== "ready";
+}
+
+/**
+ * Waits for the photos with the window open. That may take as long as it needs, because the
+ * user can stop it there. True when all of them are on the canvas and the app may end.
+ */
+async function finishPhotos(how: Leaving): Promise<boolean> {
+  const request = { how, problems: null };
+  useApp.setState({ leavingAfterPhotos: request });
+  await backend.show();
+  const problems = await photosAdded();
+  if (useApp.getState().leavingAfterPhotos !== request) return false;
+  const isDone = problems.length === 0;
+  useApp.setState({ leavingAfterPhotos: isDone ? null : { how, problems } });
+  return isDone;
 }
 
 /** The user has read that the app stays in the tray. */
@@ -103,7 +137,10 @@ export async function acceptTray(): Promise<void> {
 async function hideToTray(): Promise<void> {
   useApp.setState({ explainTray: false });
   // A window that cannot be hidden must still react to its close button.
-  await backend.hideToTray().catch(endApp);
+  await backend.hideToTray().then(
+    () => useApp.setState({ isInTray: true }),
+    () => leave("quit"),
+  );
 }
 
 /** Ends the app without looking at the notes again. */
