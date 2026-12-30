@@ -8,6 +8,8 @@ const GAP = 5;
 const BEND = 24;
 const HEAD_LENGTH = 13;
 const HEAD_WIDTH = 11;
+/** From the tip to where the head ends. A line without a head needs as much to be seen. */
+export const END_LENGTH = HEAD_LENGTH;
 /** A click this far beside the thin line still counts, see .arrow-target in styles.css. */
 const CLICK_REACH = 9;
 /** How far an arrow can reach out of the box around its two ends, with the number on it. */

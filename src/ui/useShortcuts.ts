@@ -31,7 +31,7 @@ export const shortcuts: [keys: string, action: string][] = [
   ["Enter", "Write in the selected note, or name the photo or group"],
   ["V", "Show the selected photo large"],
   ["Ctrl + V", "Add a copied picture as a photo"],
-  ["Esc", "Finish writing, or select nothing"],
+  ["Esc", "Finish writing, give up a new arrow, or select nothing"],
   ["Ctrl + B", "Bold, while writing the text of a note"],
   ["Ctrl + I", "Italic, while writing the text of a note"],
   ["Enter in a list", "Next item; in an empty item it ends the list"],

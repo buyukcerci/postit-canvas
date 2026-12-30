@@ -12,6 +12,7 @@ import {
   type AppState,
   type EditField,
 } from "../state/store";
+import type { ArrowOnPhoto } from "./arrowsOnPhotos";
 
 export type NoteNodeData = {
   note: Note;
@@ -34,6 +35,8 @@ export type PhotoNodeData = {
   editing: boolean;
   /** The note below it is being written, so the photo makes way for the text. */
   isAside: boolean;
+  /** Drawn on it because it covers their ends. */
+  arrows?: ArrowOnPhoto[];
 };
 export type PhotoNodeType = Node<PhotoNodeData, "photo">;
 export type CanvasNode = NoteNodeType | GroupNodeType | PhotoNodeType;

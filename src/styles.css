@@ -220,6 +220,16 @@ kbd {
   cursor: var(--closed-hand);
 }
 
+/*
+ * The mouse is not always on what is dragged: the name of a group shows a hand of its own,
+ * the frame lies under the other notes, and the canvas may come into view between two moves.
+ */
+.canvas.is-dragging,
+.canvas.is-dragging *,
+.canvas.is-dragging *::before {
+  cursor: var(--closed-hand) !important;
+}
+
 /* The box around a finished box selection would lie on top of the notes and catch their clicks. */
 .react-flow__nodesselection-rect,
 .react-flow__nodesselection-rect:focus-visible {
@@ -537,6 +547,18 @@ input.photo-title {
   border-width: 0 3px 3px 0;
   border-radius: 0 0 4px;
   content: "";
+}
+
+/* The arrows whose ends the photo covers. The mouse goes through them to the photo. */
+.photo-arrows {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  /* A thin edge in the colour of the canvas, because a picture can have any colour. */
+  filter: drop-shadow(0 0 1px var(--canvas)) drop-shadow(0 0 1px var(--canvas));
 }
 
 /* A photo over the whole window */
@@ -874,13 +896,19 @@ dialog::backdrop {
   fill: var(--xy-connectionline-stroke);
 }
 
+.photo-arrows .is-selected {
+  --xy-edge-stroke: var(--accent);
+}
+
 .react-flow__edge.selected .arrow-line,
-.react-flow__edge:focus-visible .arrow-line {
+.react-flow__edge:focus-visible .arrow-line,
+.photo-arrows .is-selected .arrow-line {
   stroke-width: 3;
 }
 
 .react-flow__edge.selected .arrow-head,
-.react-flow__edge:focus .arrow-head {
+.react-flow__edge:focus .arrow-head,
+.photo-arrows .is-selected .arrow-head {
   fill: var(--accent);
 }
 

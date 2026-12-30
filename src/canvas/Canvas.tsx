@@ -6,20 +6,17 @@ import {
   useReactFlow,
   useShallow,
   useViewportStore,
-  type OnConnectEnd,
-  type OnConnectStart,
   type OnEdgesChange,
   type OnNodesChange,
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { cardsOf, itemOf, rectOf } from "../board/cards";
-import { nearestSide, noteRect, union } from "../board/geometry";
+import { noteRect, union } from "../board/geometry";
 import { PHOTO_FOOT } from "../board/photos";
-import type { Board, Point, Side } from "../board/types";
+import type { Board, Point } from "../board/types";
 import { groupBox, groupFrames } from "../board/groups";
 import {
   addNote,
-  connectNotes,
   drop,
   nudge,
   select,
@@ -29,15 +26,17 @@ import {
   useApp,
 } from "../state/store";
 import { ArrowEdge } from "./ArrowEdge";
+import { createArrowsOnPhotosBuilder } from "./arrowsOnPhotos";
 import { createEdgeBuilder, type CanvasEdge } from "./edges";
 import { GroupNode } from "./GroupNode";
-import { NewArrow, nodeAt, StartSide } from "./NewArrow";
+import { NewArrow, StartSide } from "./NewArrow";
 import { NoteNode } from "./NoteNode";
 import { createNodeBuilder, type CanvasNode, type DragPositions } from "./nodes";
 import { arrowBoxes, createOuterEdgeBuilder, everywhere, findOuterArrows } from "./outerArrows";
 import { PhotoNode } from "./PhotoNode";
 import { useCanvasView } from "./useCanvasView";
 import { useFiles } from "./useFiles";
+import { useNewArrow } from "./useNewArrow";
 import { loadViewport, MAX_ZOOM, MIN_ZOOM, saveViewport } from "./viewport";
 
 const nodeTypes = { note: NoteNode, noteGroup: GroupNode, photo: PhotoNode };
@@ -97,9 +96,8 @@ export function Canvas() {
   const [buildNodes] = useState(createNodeBuilder);
   const [buildEdges] = useState(createEdgeBuilder);
   const [buildOuterEdges] = useState(createOuterEdgeBuilder);
-  const [startSide, setStartSide] = useState<Side | null>(null);
-  // React Flow goes on with the handlers from the start of the drag, and those see only this.
-  const draggedSide = useRef<Side | null>(null);
+  const [addArrowsOnPhotos] = useState(createArrowsOnPhotosBuilder);
+  const { startSide, onConnectStart, onConnectEnd } = useNewArrow();
   const [defaultViewport] = useState(loadViewport);
   const { screenToFlowPosition } = useReactFlow();
   const view = useCanvasView();
@@ -113,7 +111,10 @@ export function Canvas() {
 
   const edges = useMemo(() => buildEdges({ board, selection }), [buildEdges, board, selection]);
 
-  const flowNodes = useMemo(() => [...nodes, everywhere], [nodes]);
+  const flowNodes = useMemo(
+    () => [...addArrowsOnPhotos(nodes, edges), everywhere],
+    [addArrowsOnPhotos, nodes, edges],
+  );
   const boxes = useMemo(() => arrowBoxes(nodes, edges), [nodes, edges]);
   const outer = useViewportStore(useShallow((view) => findOuterArrows(boxes, view)));
   const flowEdges = useMemo(
@@ -174,36 +175,15 @@ export function Canvas() {
     changeSelection(changes.getByType("select"));
   }, []);
 
-  const onConnectStart: OnConnectStart = useCallback((event) => {
-    const dot = (event.target as Element).closest<HTMLElement>("[data-handlepos]");
-    draggedSide.current = (dot?.dataset.handlepos as Side | undefined) ?? null;
-    setStartSide(draggedSide.current);
-  }, []);
-
-  // The end can be anywhere on a note or photo, so the user does not have to aim at one of the dots.
-  const onConnectEnd: OnConnectEnd = useCallback(
-    (event, { fromNode }) => {
-      const from = draggedSide.current;
-      draggedSide.current = null;
-      setStartSide(null);
-      const { clientX: x, clientY: y } = "changedTouches" in event ? event.changedTouches[0]! : event;
-      const id = nodeAt({ x, y });
-      if (!fromNode || !id) return;
-      const rect = rectOf(useApp.getState().board, id);
-      const to = rect ? nearestSide(rect, screenToFlowPosition({ x, y })) : null;
-      connectNotes(fromNode.id, id, { from, to });
-    },
-    [screenToFlowPosition],
-  );
-
   const onDoubleClick = (event: MouseEvent) => {
     if (!(event.target as Element).classList.contains("react-flow__pane")) return;
     addNote(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
   };
 
+  const classes = ["canvas", startSide && "is-connecting", drag !== noDrag && "is-dragging"];
   return (
     <div
-      className={startSide ? "canvas is-connecting" : "canvas"}
+      className={classes.filter(Boolean).join(" ")}
       onDoubleClick={onDoubleClick}
       {...files}
     >
