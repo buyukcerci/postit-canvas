@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
 import { App } from "../App";
@@ -59,6 +59,46 @@ test.each(["{Enter}", " ", "{ArrowDown}", "{ArrowUp}"])("the key %j opens it", a
   expect(list()).toBeTruthy();
   expect(document.activeElement).toBe(button());
   expect(groupOf("free")).toBeNull();
+});
+
+/** What the browser sends while a key is held. */
+const holdOn = (element: HTMLElement, key: string) => {
+  const events = Array.from({ length: 3 }, () => createEvent.keyDown(element, { key, repeat: true }));
+  for (const event of events) fireEvent(element, event);
+  // Otherwise the button would be clicked, which opens and closes the list.
+  return events.every((event) => event.defaultPrevented);
+};
+
+test.each(["Enter", " ", "ArrowDown", "ArrowUp"])("the key %j opens it and does no more while it is held", (key) => {
+  act(() => button().focus());
+  fireEvent.keyDown(button(), { key });
+  const first = active();
+  expect(holdOn(button(), key)).toBe(true);
+  expect(active()).toBe(first);
+  expect(groupOf("free")).toBeNull();
+  // Released and pressed again it does what it always does.
+  fireEvent.keyUp(button(), { key });
+  fireEvent.keyDown(button(), { key: "Home" });
+  fireEvent.keyDown(button(), { key });
+  if (key === "Enter" || key === " ") expect(groupOf("free")).toBe("g0");
+  if (key === "ArrowDown") {
+    fireEvent.keyDown(button(), { key, repeat: true });
+    expect(active().textContent).toMatch(/^İzmir/);
+  }
+});
+
+test("a key that is held after the choice does not open the list again", async () => {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Settings" }));
+  const look = screen.getByRole("combobox", { name: "Look" });
+  fireEvent.keyDown(look, { key: "Enter" });
+  holdOn(look, "Enter");
+  expect(screen.getAllByRole("option")).toHaveLength(3);
+  fireEvent.keyUp(look, { key: "Enter" });
+  fireEvent.keyDown(look, { key: "Enter" });
+  expect(screen.queryByRole("option")).toBeNull();
+  expect(holdOn(look, "Enter")).toBe(true);
+  expect(screen.queryByRole("option")).toBeNull();
 });
 
 test("the keys move through it, and Enter chooses", async () => {

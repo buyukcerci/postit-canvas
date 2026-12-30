@@ -16,6 +16,8 @@ const buttons: { format: Format; name: string; keys?: string; icon: ReactNode }[
 ];
 
 const MARGIN = 12;
+/** Windows takes two clicks with at most this much time between them for a double-click. */
+const DOUBLE_CLICK_MS = 500;
 
 /** The formats for the text of a note, in the place of the selection bar while the text is being written. */
 export function FormatBar() {
@@ -40,10 +42,28 @@ function Bar({ noteId, formats }: { noteId: string; formats: Format[] }) {
       const hidden = bottom + MARGIN - root.current.getBoundingClientRect().top;
       if (hidden > 0) void flow.setViewport({ x, y: y - hidden, zoom });
     };
-    // Text that moves away under a pressed mouse button would be selected.
     if (!document.querySelector("textarea:active")) return makeRoom();
-    window.addEventListener("pointerup", makeRoom, { capture: true, once: true });
-    return () => window.removeEventListener("pointerup", makeRoom, { capture: true });
+
+    // Text that moves away under a pressed mouse button would be selected, and between the
+    // two clicks of a double-click the second one would meet something else.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const listening = new AbortController();
+    const wait = () => clearTimeout(timer);
+    const goOn = () => {
+      wait();
+      timer = setTimeout(() => {
+        listening.abort();
+        makeRoom();
+      }, DOUBLE_CLICK_MS);
+    };
+    const options = { capture: true, signal: listening.signal };
+    window.addEventListener("pointerdown", wait, options);
+    window.addEventListener("pointerup", goOn, options);
+    window.addEventListener("pointercancel", goOn, options);
+    return () => {
+      wait();
+      listening.abort();
+    };
   }, [noteId, flow]);
 
   return (

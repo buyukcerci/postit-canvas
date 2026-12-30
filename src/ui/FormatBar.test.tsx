@@ -1,6 +1,6 @@
 import { act, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { App } from "../App";
 import { addNote, startEditing, useApp, writeNote } from "../state/store";
 
@@ -129,6 +129,47 @@ test("an input method is left alone", async () => {
   fireEvent.compositionEnd(textField());
   await user.click(button("Bold"));
   expect(note().body).toBe("- **süt**");
+});
+
+test("the canvas makes room for the bar only when no second click can come any more", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const matches = vi.spyOn(document, "querySelector");
+  try {
+    localStorage.setItem("viewport", JSON.stringify({ x: 0, y: 0, zoom: 1 }));
+    render(<App />);
+    // The note ends at 790 and the bar begins at 736.
+    act(() => startEditing(addNote({ x: 300, y: 690 }), "title"));
+    const view = () => document.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform;
+    const before = view();
+    const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+    // jsdom does not know which element the mouse button is held on.
+    const find = Document.prototype.querySelector;
+    matches.mockImplementation((selector: string) =>
+      find.call(document, selector === "textarea:active" ? "textarea" : selector),
+    );
+    fireEvent.pointerDown(textField());
+    act(() => textField().focus());
+    fireEvent.pointerUp(textField());
+    pass(300);
+    expect(view()).toBe(before);
+    // The second click may take its time.
+    fireEvent.pointerDown(textField());
+    pass(1000);
+    expect(view()).toBe(before);
+    fireEvent.pointerUp(textField());
+    pass(499);
+    expect(view()).toBe(before);
+    pass(1);
+    expect(view()).not.toBe(before);
+    const after = view();
+    fireEvent.pointerDown(textField());
+    fireEvent.pointerUp(textField());
+    pass(1000);
+    expect(view()).toBe(after);
+  } finally {
+    matches.mockRestore();
+    vi.useRealTimers();
+  }
 });
 
 test("on the canvas, Undo takes back what the bar did like typed text", async () => {

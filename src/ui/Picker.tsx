@@ -32,6 +32,8 @@ export function Picker<Value extends string>(props: {
   const button = useRef<HTMLButtonElement>(null);
   const [active, setActive] = useState<number | null>(null);
   const typed = useRef({ text: "", at: 0 });
+  /** The key that has opened the list. As long as it is held it does nothing else. */
+  const openedBy = useRef<string | null>(null);
   const isOpen = active !== null;
   const last = options.length - 1;
   const current = isOpen ? Math.min(active, last) : 0;
@@ -64,7 +66,14 @@ export function Picker<Value extends string>(props: {
 
   const onKeyDown = (event: KeyboardEvent) => {
     const { key } = event;
-    const opens = ["Enter", " ", "ArrowDown", "ArrowUp"].includes(key);
+    const presses = ["Enter", " "].includes(key);
+    const opens = presses || ["ArrowDown", "ArrowUp"].includes(key);
+    if (event.repeat && (presses || key === openedBy.current)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    openedBy.current = isOpen ? null : key;
     if (!isOpen) {
       if (!opens || event.ctrlKey || event.metaKey) return;
       event.preventDefault();
