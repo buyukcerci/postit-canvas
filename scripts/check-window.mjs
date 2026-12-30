@@ -919,6 +919,96 @@ check("the look can follow the system again", async ({ open }) => {
   assert.equal(await dark(), system);
 });
 
+check("the hands over the canvas are the pictures of the app, in both looks", async ({ open, dataDir }) => {
+  const item = (id, x, y, groupId) => {
+    return { id, x, y, title: id, body: "", tags: [], groupId, createdAt: 1, updatedAt: 1 };
+  };
+  const board = {
+    version: 1,
+    notes: [item("One", 40, 60, null), item("Two", 360, 60, null), item("In", 40, 420, "g"), item("Card", 360, 420, "c")],
+    groups: [{ id: "g", name: "Open", collapsed: false }, { id: "c", name: "Closed", collapsed: true }],
+    arrows: [],
+    deleted: [],
+  };
+  writeFileSync(join(dataDir, "board.json"), JSON.stringify(board));
+  const { page, errors } = await open();
+  await note(page, "One").waitFor();
+  const blocked = await page.evaluateHandle(() => {
+    const found = [];
+    document.addEventListener("securitypolicyviolation", (event) => found.push(event.blockedURI));
+    return found;
+  });
+  const cursor = (selector, part) =>
+    page.locator(selector).first().evaluate((element, part) => getComputedStyle(element, part).cursor, part);
+  const hands = { grab: new Set(), grabbing: new Set() };
+  const expectHand = async (selector, kind, part) => {
+    const value = await cursor(selector, part);
+    // The active point is the same in both, so that nothing jumps.
+    const [, url, name] = /^url\("(.+)"\) 16 18, (grab|grabbing)$/.exec(value) ?? [];
+    assert.equal(name, kind, `${selector}: ${value.slice(0, 80)}`);
+    hands[kind].add(url);
+  };
+  const pane = ".react-flow__pane";
+  const node = (id) => `.react-flow__node[data-id="${id}"]`;
+  const press = async (x, y) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 5, y, { steps: 2 });
+    await page.mouse.move(x + 20, y, { steps: 3 });
+  };
+  const expectHands = async () => {
+    await expectHand(pane, "grab", "::before");
+    for (const selector of [node("One"), node("g"), node("c"), ".group-header"]) await expectHand(selector, "grab");
+    for (const [selector, part] of [[node("One"), ".note-title"], [node("g"), "h3"], [node("c"), "h3"]]) {
+      const box = await page.locator(selector).locator(part).first().boundingBox();
+      await press(box.x + 5, box.y + 5);
+      await expectHand(`${selector}.dragging`, "grabbing");
+      await page.mouse.up();
+    }
+    await press(1100, 640);
+    await expectHand(`${pane}.dragging`, "grabbing", "::before");
+    await page.mouse.move(1100, 640);
+    await page.mouse.up();
+    // A frame around several notes is pulled with Shift. Until it is finished the cursor is no hand.
+    await page.keyboard.down("Shift");
+    await page.mouse.move(1150, 80);
+    await page.mouse.down();
+    await page.mouse.move(600, 360, { steps: 5 });
+    assert.equal(await cursor(`${pane}.selection`, "::before"), "pointer");
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await expectHand(".react-flow__nodesselection-rect", "grab");
+    await page.keyboard.press("Escape");
+  };
+
+  await expectHands();
+  await page.getByRole("button", { name: /^Switch to the/ }).click();
+  await expectHands();
+  await note(page, "One").hover();
+  assert.equal(await cursor(".react-flow__handle-right.connectionindicator"), "crosshair");
+  await dragDot(page, "One", { x: 1100, y: 640 });
+  await dragDot(page, "One", await note(page, "Two").boundingBox().then(({ x, y }) => ({ x: x + 60, y: y + 60 })));
+  await expectCount(page, ".react-flow__edge", 1);
+  await page.keyboard.press("Escape");
+  await expectHands();
+  assert.equal(await cursor(".toolbar button"), "pointer");
+
+  // One picture for each hand, the same in both looks, and the page may load it.
+  for (const urls of Object.values(hands)) {
+    assert.equal(urls.size, 1);
+    const size = await page.evaluate(async (url) => {
+      const picture = new Image();
+      picture.src = url;
+      await picture.decode();
+      return [picture.naturalWidth, picture.naturalHeight];
+    }, [...urls][0]);
+    assert.deepEqual(size, [32, 32]);
+  }
+  assert.notDeepEqual(hands.grab, hands.grabbing);
+  assert.deepEqual(await blocked.jsonValue(), []);
+  assert.deepEqual(errors, []);
+});
+
 const openSettings = (page) => page.getByRole("button", { name: "Settings" }).click();
 
 check("notes can be exported to a zip file", async (t) => {

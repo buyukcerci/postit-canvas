@@ -39,6 +39,10 @@
   --backdrop: light-dark(rgb(40 35 20 / 25%), rgb(0 0 0 / 50%));
   --shadow: 0 1px 2px var(--shade), 0 4px 12px var(--shade);
 
+  /* The hands of the web view change their colour at times. The numbers are the active point. */
+  --open-hand: url("./canvas/hand-open.svg") 16 18, grab;
+  --closed-hand: url("./canvas/hand-closed.svg") 16 18, grabbing;
+
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
   font-size: 14px;
   color: var(--ink);
@@ -196,6 +200,18 @@ kbd {
 .react-flow {
   --xy-background-color: var(--canvas);
   --xy-background-pattern-color: var(--dots);
+}
+
+/* Everywhere React Flow shows a hand. While a box is pulled, its cursor is no hand. */
+.react-flow__pane.draggable:not(.selection)::before,
+.react-flow__node.draggable,
+.react-flow__nodesselection-rect {
+  cursor: var(--open-hand);
+}
+
+.react-flow__pane.dragging:not(.selection)::before,
+.react-flow__node.draggable.dragging {
+  cursor: var(--closed-hand);
 }
 
 /* The box around a finished box selection would lie on top of the notes and catch their clicks. */
@@ -768,7 +784,7 @@ dialog::backdrop {
   height: 38px;
   padding: 0 12px 0 6px;
   border-radius: 11px 11px 0 0;
-  cursor: grab;
+  cursor: var(--open-hand);
 }
 
 .group-header:hover {

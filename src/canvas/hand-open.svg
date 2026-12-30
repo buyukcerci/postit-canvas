@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" stroke-linecap="round" stroke-linejoin="round">
+  <!--
+    The active point is 16 18, in the palm, as in hand-closed.svg.
+    First everything in dark and thicker, then the same in white: what is left is the border.
+    The fingers are 2 wide with 1 between them, so that these lines are sharp on every screen.
+  -->
+  <g fill="#1f1e1b" stroke="#1f1e1b" stroke-width="4.4">
+    <path d="M12 17V13L11 10M15 17V8M18 17V8.5M21 17V14L22 11.5M12 21.5L8 17" />
+    <path d="M12 17H21V20.5L19 24H14.5L12 21.5Z" />
+  </g>
+  <g fill="#fff" stroke="#fff" stroke-width="2">
+    <path d="M12 17V13L11 10M15 17V8M18 17V8.5M21 17V14L22 11.5M12 21.5L8 17" />
+    <path d="M12 17H21V20.5L19 24H14.5L12 21.5Z" />
+  </g>
+</svg>
