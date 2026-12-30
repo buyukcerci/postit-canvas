@@ -8,10 +8,12 @@ import {
   readdirSync,
   readFileSync,
   rmdirSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { drawPicture, gif, giveFiles } from "./pictures.mjs";
 import { findExe, makeDataDir, removeDataDir, startAgain, startApp } from "./real-app.mjs";
 
 // Windows remembers the last folder of a file window by the name of the program.
@@ -403,7 +405,7 @@ check("checklists are ticked on the canvas, at every zoom level", async ({ open,
   assert.equal(await page.getByLabel("Text", { exact: true }).inputValue(), body.replace("[ ]", "[x]"));
   await close();
   const saved = JSON.parse(readFileSync(join(dataDir, "board.json"), "utf8"));
-  assert.equal(saved.version, 2);
+  assert.equal(saved.version, 3);
   assert.equal(saved.notes[0].body, body.replace("[ ]", "[x]"));
 });
 
@@ -1101,6 +1103,315 @@ check("an exported file and an older copy can be imported", async (t) => {
   app.windowMessage("choose-file", path);
   await page.getByText("The file is damaged.").waitFor();
   await expectCount(page, ".note", 2);
+});
+
+const savedBoard = (dataDir) => JSON.parse(readFileSync(join(dataDir, "board.json"), "utf8"));
+const photoFiles = (dataDir) => readdirSync(join(dataDir, "photos")).sort();
+
+/** The pictures of all photos on the canvas, by their sizes, once they are loaded. */
+async function expectPictures(page, sizes) {
+  const loaded = () =>
+    page.locator(".photo-picture img").evaluateAll((all) =>
+      all.map(({ naturalWidth: width, naturalHeight: height }) => `${width}x${height}`).sort(),
+    );
+  const wanted = JSON.stringify([...sizes].sort());
+  for (let wait = 0; wait < 5000 && JSON.stringify(await loaded()) !== wanted; wait += 100) {
+    await page.waitForTimeout(100);
+  }
+  assert.equal(JSON.stringify(await loaded()), wanted);
+}
+
+check("pictures are dropped, pasted and chosen, and each file is kept as it is", async ({ open, dataDir }) => {
+  const { page, close } = await open();
+  const files = {
+    "turned.jpg": await drawPicture(page, { width: 800, height: 600, orientation: 6 }),
+    "wide.png": await drawPicture(page, { width: 900, height: 300, type: "image/png", hue: 20 }),
+    "tall.webp": await drawPicture(page, { width: 300, height: 600, type: "image/webp", hue: 90 }),
+    // What a file is does not depend on its name.
+    "moving.jpg": gif,
+  };
+  const named = (...names) => names.map((name) => ({ name, bytes: files[name] ?? Buffer.from("no picture") }));
+  await giveFiles(page, "drop", named("turned.jpg", "letter.heic"), { x: 600, y: 300 });
+  await page.getByText("1 photo added. Not a JPG, PNG, WebP or GIF picture: letter.heic.").waitFor();
+  // The camera was held upright, and the middle is where the mouse was.
+  await expectPictures(page, ["300x400"]);
+  const box = await page.locator(".photo").boundingBox();
+  assert.ok(Math.abs(box.x + box.width / 2 - 600) < 2 && Math.abs(box.y + box.height / 2 - 300) < 2);
+  assert.ok(Math.abs(box.width - 240) < 1 && Math.abs(box.height - (10 + (220 * 4) / 3 + 44)) < 2);
+
+  await giveFiles(page, "paste", named("wide.png"));
+  await expectPictures(page, ["300x400", "400x133"]);
+  await page.getByLabel("Picture files").setInputFiles(
+    named("tall.webp", "moving.jpg").map(({ name, bytes }) => ({ name, mimeType: "", buffer: bytes })),
+  );
+  await page.getByText("2 photos added.").waitFor();
+  // The same picture a second time needs no second file.
+  await giveFiles(page, "drop", named("wide.png"), { x: 1100, y: 700 });
+  await expectCount(page, ".photo", 5);
+  await close();
+
+  const { photos } = savedBoard(dataDir);
+  assert.equal(photos.length, 5);
+  assert.deepEqual(photos.map(({ file }) => file.split(".")[1]), ["jpg", "png", "webp", "gif", "png"]);
+  assert.equal(photoFiles(dataDir).length, 4);
+  for (const [index, bytes] of Object.values(files).entries()) {
+    assert.ok(readFileSync(join(dataDir, "photos", photos[index].file)).equals(bytes), "byte for byte");
+  }
+});
+
+check("a photo changes its size, gets a title and is shown large in full quality", async ({ open, dataDir }) => {
+  const { page, close } = await open();
+  const bytes = await drawPicture(page, { width: 3000, height: 2000 });
+  await giveFiles(page, "drop", [{ name: "a.jpg", bytes }], { x: 500, y: 300 });
+  await expectPictures(page, ["400x267"]);
+  const photo = page.locator(".photo");
+  const before = await photo.boundingBox();
+  const corner = { x: before.x + before.width, y: before.y + before.height };
+  await drag(page, corner, { x: corner.x + 300, y: corner.y + 20 });
+  const after = await photo.boundingBox();
+  assert.ok(Math.abs(after.width - before.width - 300) < 3, `${after.width} wide`);
+  assert.ok(Math.abs((after.width - 20) / (after.height - 54) - 1.5) < 0.02, "the shape stays");
+  assert.deepEqual([after.x, after.y], [before.x, before.y]);
+  // On this size a larger version is drawn over the small one.
+  await expectPictures(page, ["400x267", "1600x1067"]);
+  await page.keyboard.press("Control+z");
+  assert.equal((await photo.boundingBox()).width, before.width);
+
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Çiçek");
+  await page.keyboard.press("Enter");
+  await page.locator(".search .row-title", { hasText: "Çiçek" }).waitFor();
+  const large = page.locator(".large-photo[open]");
+  const middle = { x: before.x + 120, y: before.y + 80 };
+  for (const shut of [() => page.keyboard.press("Escape"), () => page.mouse.click(700, 400), () => page.mouse.click(5, 5)]) {
+    await page.mouse.dblclick(middle.x, middle.y);
+    await large.waitFor();
+    await page.waitForFunction(() => document.querySelector('.large-picture img[src*="/full/"]').naturalWidth === 3000);
+    const { x, y, width, height } = await large.boundingBox();
+    const size = await page.evaluate(() => [innerWidth, innerHeight]);
+    assert.ok(x >= 0 && y >= 0 && x + width <= size[0] && y + height <= size[1], "all of it is in the window");
+    await shut();
+    await expectCount(page, ".large-photo[open]", 0);
+  }
+  await close();
+  assert.equal(savedBoard(dataDir).photos[0].title, "Çiçek");
+});
+
+check("a photo sticks to a note, and both are deleted and put back together", async ({ open, dataDir }) => {
+  const { page, close } = await open();
+  await addNoteAt(page, 450, 250, "Trip\n[]");
+  const bytes = await drawPicture(page, {});
+  await giveFiles(page, "drop", [{ name: "a.jpg", bytes }], { x: 950, y: 500 });
+  const photo = page.locator(".photo");
+  await photo.waitFor();
+  await drag(page, { x: 950, y: 500 }, { x: 530, y: 330 });
+  await page.getByText("Sticks to Trip").waitFor();
+  const place = async () => {
+    const [on, below] = [await photo.boundingBox(), await note(page, "Trip").boundingBox()];
+    return [on.x - below.x, on.y - below.y].map(Math.round);
+  };
+  const stuck = await place();
+  await drag(page, { x: 345, y: 170 }, { x: 445, y: 220 });
+  assert.deepEqual(await place(), stuck);
+  // The photo lies above the note, and what can be seen of the note works.
+  const { x, y } = await photo.boundingBox();
+  assert.ok(await photo.evaluate((element, [x, y]) => element.contains(document.elementFromPoint(x, y)), [x + 20, y + 20]));
+  await page.mouse.dblclick(x - 20, y - 5);
+  assert.equal(await page.locator(".is-aside").count(), 1);
+  // Through the photo the mouse reaches the text field.
+  await page.mouse.click(x + 40, y + 20);
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" more");
+  await page.keyboard.press("Escape");
+  await page.locator(".note", { hasText: "more" }).waitFor();
+
+  await page.keyboard.press("Delete");
+  await expectCount(page, ".photo, .note", 0);
+  await page.getByText("Recently deleted", { exact: false }).first().click();
+  assert.match(await page.locator(".recently-deleted").innerText(), /with 1 photo/);
+  await page.getByRole("button", { name: "Restore Trip" }).click();
+  await expectCount(page, ".photo", 1);
+  await page.waitForTimeout(500);
+  assert.deepEqual(await place(), stuck);
+
+  await photo.locator(".photo-picture").click();
+  await page.keyboard.press("Delete");
+  await expectCount(page, ".note", 1);
+  await expectPicturesInList(page, 1);
+  await page.getByRole("button", { name: "Restore Untitled photo" }).click();
+  await page.waitForTimeout(500);
+  assert.deepEqual(await place(), stuck);
+
+  const from = await photo.boundingBox();
+  await drag(page, { x: from.x + 200, y: from.y + 150 }, { x: 1080, y: 620 });
+  await close();
+  const { photos, notes } = savedBoard(dataDir);
+  assert.equal(photos[0].noteId, null);
+  assert.equal(notes.length, 1);
+});
+
+async function expectPicturesInList(page, count) {
+  await page.waitForFunction(
+    (count) => {
+      const pictures = [...document.querySelectorAll(".row-photo img")];
+      return pictures.length === count && pictures.every(({ naturalWidth }) => naturalWidth > 0);
+    },
+    count,
+    { timeout: 5000 },
+  );
+}
+
+check("photos go into an export and come out of it on another computer", async (t) => {
+  const first = await t.open();
+  const files = [];
+  for (const hue of [10, 200]) {
+    files.push({ name: `${hue}.jpg`, bytes: await drawPicture(first.page, { width: 1200, height: 900, hue }) });
+  }
+  await giveFiles(first.page, "drop", files, { x: 600, y: 350 });
+  await expectCount(first.page, ".photo", 2);
+  // One of them is only in Recently deleted.
+  await first.page.keyboard.press("Escape");
+  await first.page.locator(".photo-picture").first().click();
+  await first.page.keyboard.press("Delete");
+  const button = (page, name) => page.getByRole("button", { name, exact: true });
+  const path = join(t.dataDir, "copy.zip");
+  await openSettings(first.page);
+  await button(first.page, "Export").click();
+  first.windowMessage("choose-file", path);
+  await first.page.getByText(path).waitFor();
+  await first.close();
+  const kept = photoFiles(t.dataDir);
+
+  // A computer without these photos.
+  const zip = readFileSync(path);
+  for (const name of readdirSync(t.dataDir)) {
+    if (name !== "webview" && name !== "settings.json") rmSync(join(t.dataDir, name), { recursive: true });
+  }
+  writeFileSync(path, zip);
+  const { page, windowMessage, close } = await t.open();
+  await expectCount(page, ".photo", 0);
+  const add = async (how, message) => {
+    await openSettings(page);
+    await button(page, "Import").click();
+    windowMessage("choose-file", path);
+    await page.getByText("has 1 photo, saved on").waitFor();
+    await button(page, how).click();
+    await page.getByText(message).waitFor();
+  };
+  await add("Add", "1 photo added, 0 already there. 1 photo added to Recently deleted.");
+  await expectPictures(page, ["400x300"]);
+  await add("Add", "0 notes added, 1 already there.");
+  await add("Replace", "Your notes are replaced with 1 photo from the file");
+  await expectPictures(page, ["400x300"]);
+  await page.getByText("Recently deleted", { exact: false }).first().click();
+  await expectPicturesInList(page, 1);
+  await close();
+  assert.deepEqual(photoFiles(t.dataDir), kept);
+});
+
+check("photos without their files are empty frames, and everything else works", async ({ open, dataDir }) => {
+  const first = await open();
+  const files = [];
+  for (const hue of [10, 200]) files.push({ name: `${hue}.jpg`, bytes: await drawPicture(first.page, { hue }) });
+  await giveFiles(first.page, "drop", files, { x: 600, y: 350 });
+  await expectCount(first.page, ".photo", 2);
+  await first.close();
+  const [gone, broken] = savedBoard(dataDir).photos.map(({ file }) => join(dataDir, "photos", file));
+  rmSync(gone);
+  writeFileSync(broken, readFileSync(broken).subarray(0, 1000));
+
+  const second = await open();
+  const { page } = second;
+  await expectCount(page, ".photo", 2);
+  await expectCount(page, ".photo-missing", 2);
+  assert.equal(await page.getByRole("alert").count(), 0);
+  await page.locator(".photo-picture").first().dblclick();
+  await page.getByText("The picture file of this photo is missing or damaged.").waitFor();
+  await page.keyboard.press("Escape");
+  await addNoteAt(page, 1050, 650, "Still works");
+  await second.close();
+  const saved = savedBoard(dataDir);
+  assert.deepEqual([saved.photos.length, saved.notes.length], [2, 1]);
+
+  // The same picture again fills the frame.
+  const third = await open();
+  await giveFiles(third.page, "drop", [files[0]], { x: 1050, y: 250 });
+  await expectCount(third.page, ".photo", 3);
+  await expectCount(third.page, ".photo-missing", 1);
+});
+
+check("an import repairs a damaged picture file of the same length", async (t) => {
+  const app = await t.open();
+  const bytes = await drawPicture(app.page, {});
+  await giveFiles(app.page, "drop", [{ name: "a.jpg", bytes }], { x: 700, y: 350 });
+  await expectPictures(app.page, ["400x300"]);
+  const button = (page, name) => page.getByRole("button", { name, exact: true });
+  const zip = join(t.dataDir, "copy.zip");
+  await openSettings(app.page);
+  await button(app.page, "Export").click();
+  app.windowMessage("choose-file", zip);
+  await app.page.getByText(zip).waitFor();
+  await app.close();
+  const plain = join(t.dataDir, "plain.json");
+  copyFileSync(join(t.dataDir, "board.json"), plain);
+  const picture = join(t.dataDir, "photos", photoFiles(t.dataDir)[0]);
+
+  const empty = "1 photo is an empty frame, because its picture file is missing.";
+  const cases = [
+    { how: "Add", path: zip, isRepaired: true },
+    { how: "Replace", path: zip, isRepaired: true },
+    { how: "Add", path: plain, isRepaired: false },
+  ];
+  for (const { how, path, isRepaired } of cases) {
+    const damaged = Buffer.from(bytes);
+    damaged[damaged.length >> 1] ^= 0xff;
+    writeFileSync(picture, damaged);
+    const { page, windowMessage, close } = await t.open();
+    await expectCount(page, ".photo-missing", 1);
+    await openSettings(page);
+    await button(page, "Import").click();
+    windowMessage("choose-file", path);
+    await page.getByText("has 1 photo, saved on").waitFor();
+    await expectCount(page, 'dialog[open] :text("The picture files of 1 photo are not there")', isRepaired ? 0 : 1);
+    await button(page, how).click();
+    await expectCount(page, "dialog[open]", 0);
+    await page.locator(".toast").waitFor();
+    assert.equal((await page.locator(".toast").innerText()).includes(empty), !isRepaired);
+    if (isRepaired) await expectPictures(page, ["400x300"]);
+    else await expectCount(page, ".photo-missing", 1);
+    await close();
+    assert.ok(readFileSync(picture).equals(isRepaired ? bytes : damaged));
+  }
+});
+
+check("a file is only taken by the canvas, and never opened by the window", async ({ open }) => {
+  const { page } = await open();
+  const bytes = await drawPicture(page, {});
+  const url = page.url();
+  for (const selector of ["#search", ".toolbar .save-state"]) {
+    const { x, y, width, height } = await page.locator(selector).boundingBox();
+    await giveFiles(page, "drop", [{ name: "a.jpg", bytes }], { x: x + width / 2, y: y + height / 2 });
+  }
+  await page.locator("#search").focus();
+  await giveFiles(page, "paste", [{ name: "a.jpg", bytes }]);
+  await page.waitForTimeout(500);
+  await expectCount(page, ".photo", 0);
+  assert.equal(page.url(), url);
+  // The page may show its own photos, and nothing else of the computer.
+  const isShown = (source) =>
+    page.evaluate(
+      (source) =>
+        new Promise((done) => {
+          const picture = new Image();
+          picture.onload = () => done(true);
+          picture.onerror = () => done(false);
+          picture.src = source;
+        }),
+      source,
+    );
+  for (const name of ["../board.json", "..%2Fboard.json", "settings.json", "%2e%2e%5cboard.json"]) {
+    assert.equal(await isShown(`http://photo.localhost/full/${name}`), false, name);
+  }
 });
 
 check("saved notes survive a crash", async ({ open, dataDir }) => {
