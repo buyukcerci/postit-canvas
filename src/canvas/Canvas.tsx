@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { cardsOf, itemOf, rectOf } from "../board/cards";
 import { noteRect, union } from "../board/geometry";
 import { PHOTO_FOOT } from "../board/photos";
-import type { Board, Point } from "../board/types";
+import type { Board, Point, Rect } from "../board/types";
 import { groupBox, groupFrames } from "../board/groups";
 import {
   addNote,
@@ -72,6 +72,17 @@ function findDrag(board: Board, moved: Map<string, Point>): Drag {
   return { positions, groups: new Set([...moved.keys()].filter((id) => board.groups[id])) };
 }
 
+/** What can be seen of those groups that are still there. */
+function boxesOfGroups(ids: readonly string[]): Rect[] {
+  if (ids.length === 0) return [];
+  const { board } = useApp.getState();
+  const frames = groupFrames(board);
+  return ids.flatMap((id) => {
+    const group = board.groups[id];
+    return group ? [groupBox(group, frames.get(id)!)] : [];
+  });
+}
+
 function rounded(x: number, y: number): Point {
   return { x: Math.round(x), y: Math.round(y) };
 }
@@ -91,6 +102,7 @@ export function Canvas() {
   const selection = useApp((state) => state.selection);
   const editing = useApp((state) => state.editing);
   const movedGroups = useApp((state) => state.movedGroups);
+  const returnedGroups = useApp((state) => state.returnedGroups);
   const [drag, setDrag] = useState(noDrag);
   const isDragging = useRef(false);
   const [buildNodes] = useState(createNodeBuilder);
@@ -139,14 +151,11 @@ export function Canvas() {
   }, [editing, view]);
 
   useEffect(() => {
-    const { board } = useApp.getState();
-    const frames = groupFrames(board);
-    const boxes = movedGroups.flatMap((id) => {
-      const group = board.groups[id];
-      return group ? [groupBox(group, frames.get(id)!)] : [];
-    });
+    const boxes = boxesOfGroups(movedGroups);
     if (boxes.length > 0) view.follow(boxes.reduce(union));
   }, [movedGroups, view]);
+
+  useEffect(() => view.findAgain(boxesOfGroups(returnedGroups)), [returnedGroups, view]);
 
   const onNodesChange: OnNodesChange<CanvasNode> = useCallback((changes) => {
     changeSelection(changes.getByType("select"));

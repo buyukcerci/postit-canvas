@@ -64,6 +64,8 @@ export type EditField = "title" | "body" | "tags" | "name";
 interface Step {
   board: Board;
   action: string;
+  /** The groups that it moved itself, and not only out of the way of others. */
+  groups: readonly string[];
 }
 
 export interface Toast {
@@ -108,6 +110,8 @@ export interface AppState {
   pictureRound: number;
   /** The groups that moved last because they had no room for added notes. They should be in view. */
   movedGroups: readonly string[];
+  /** The groups that undo or redo has moved last. Some part of them should be in view. */
+  returnedGroups: readonly string[];
   /** The canvas is usable only in "ready". */
   phase: { status: "loading" } | { status: "ready" } | Exclude<Loaded, { status: "ready" }>;
   settings: Settings;
@@ -144,6 +148,7 @@ export const initialState: AppState = {
   largePhoto: null,
   pictureRound: 0,
   movedGroups: [],
+  returnedGroups: [],
   phase: { status: "loading" },
   settings: { look: null, closeToTray: true, trayExplained: false },
   hasTray: false,
@@ -176,11 +181,13 @@ interface CommitOptions {
   joinAs?: string;
   /** Joins them however long the pause is, as while the mouse button is held. */
   untilDone?: boolean;
+  /** The groups that the user drags, or that may have to move to have room. */
+  groups?: (next: Board) => Iterable<string>;
 }
 
 /** The only way for a user action to change the board. It makes the step for undo. */
 function commit(
-  { action, joinAs = "", untilDone = false }: CommitOptions,
+  { action, joinAs = "", untilDone = false, groups = () => [] }: CommitOptions,
   change: (board: Board) => Board,
 ): boolean {
   const { board, past } = get();
@@ -191,14 +198,33 @@ function commit(
   const isPaused = !untilDone && now - lastChange.at >= STEP_PAUSE_MS;
   const joins = joinAs !== "" && lastChange.kind === joinAs && !isPaused;
   lastChange = { kind: joinAs, at: now };
+  const moved = findMoved(board, next, groups(next));
+  const last = past.at(-1);
+  const steps =
+    joins && last
+      ? [...past.slice(0, -1), { ...last, groups: [...new Set([...last.groups, ...moved])] }]
+      : [...past, { board, action, groups: moved }].slice(-MAX_STEPS);
   set({
     board: next,
-    past: joins ? past : [...past, { board, action }].slice(-MAX_STEPS),
+    past: steps,
     future: [],
     toast: null,
     ...withoutMissing(next),
   });
   return true;
+}
+
+/** Those of the groups in which something is at another place than before. */
+function findMoved(before: Board, after: Board, groupIds: Iterable<string>): string[] {
+  const groups = new Set(groupIds);
+  const moved = new Set<string>();
+  if (groups.size === 0) return [];
+  for (const { id, groupId } of cardsOf(before)) {
+    if (!groupId || !groups.has(groupId) || moved.has(groupId) || !after.groups[groupId]) continue;
+    const [from, to] = [itemOf(before, id)!, itemOf(after, id)];
+    if (to && (from.x !== to.x || from.y !== to.y)) moved.add(groupId);
+  }
+  return [...moved];
 }
 
 export function undo(): void {
@@ -215,10 +241,12 @@ function travel(from: "past" | "future", to: "past" | "future"): void {
   if (!step) return;
   lastChange = { kind: "", at: 0 };
   const board = dropExpired(step.board, Date.now());
+  const returnedGroups = findMoved(state.board, board, step.groups);
   set({
     board,
+    ...(returnedGroups.length > 0 && { returnedGroups }),
     [from]: state[from].slice(0, -1),
-    [to]: [...state[to], { board: state.board, action: step.action }],
+    [to]: [...state[to], { ...step, board: state.board }],
     toast: null,
     ...withoutMissing(board),
   });
@@ -329,9 +357,10 @@ export function addPhotos(
 ): string[] {
   const now = Date.now();
   const ids: string[] = [];
-  commit({ action: pictures.length === 1 ? "add photo" : "add photos" }, (before) => {
+  let joined: Group | undefined;
+  const action = pictures.length === 1 ? "add photo" : "add photos";
+  commit({ action, groups: () => (joined ? [joined.id] : []) }, (before) => {
     let next = before;
-    let joined: Group | undefined;
     for (const picture of pictures) {
       const id = crypto.randomUUID();
       const photo = createPhoto(id, { x: 0, y: 0 }, picture, now);
@@ -418,7 +447,7 @@ export function nudge(
   positions: ReadonlyMap<string, Point>,
   groups: ReadonlySet<string> = noGroups,
 ): void {
-  commit({ action: "move", joinAs: "arrow keys" }, (board) => {
+  commit({ action: "move", joinAs: "arrow keys", groups: () => groups }, (board) => {
     const next = moveWithDeleted(board, positions, groups);
     return next === board ? board : loosen(next, positions.keys());
   });
@@ -453,7 +482,7 @@ export function drop(
   const joined: Group[] = [];
   const before = get().board;
   const under = findNotesUnder(before, positions, groups);
-  const changed = commit({ action: "move" }, (board) => {
+  const changed = commit({ action: "move", groups: () => [...groups, ...joined.map(({ id }) => id)] }, (board) => {
     let next = moveWithDeleted(board, positions, groups);
     for (const id of positions.keys()) {
       if (goesAlong(board, id, positions, groups)) continue;
@@ -668,7 +697,12 @@ export function replaceBoard(imported: Board, missing: string[] = []): void {
  */
 export function addImported(imported: Board, missing: string[] = []): string[] {
   const merge = addBoard(get().board, imported, () => crypto.randomUUID(), Date.now());
-  const changed = commit({ action: "import" }, () => merge.board);
+  const groups = (next: Board) => {
+    const ids = merge.added.flatMap((id) => groupIdOf(next, id) ?? []);
+    // One that had to make room for another one is there only until that is closed.
+    return ids.filter((id) => !next.aside?.moved[id]);
+  };
+  const changed = commit({ action: "import", groups }, () => merge.board);
   if (merge.added.length > 0) select(merge.added);
 
   const photos = merge.added.filter((id) => merge.board.photos[id]).length;
@@ -727,7 +761,7 @@ export function groupTag(tag: string): string | null {
   const { groupId, added, elsewhere } = groupByTag(get().board, tag, crypto.randomUUID());
   const newId = groupId ?? "";
   if (added > 0) {
-    commit({ action: `group "${tag}"` }, (board) =>
+    commit({ action: `group "${tag}"`, groups: () => [newId] }, (board) =>
       openGroup(groupByTag(board, tag, newId).board, newId),
     );
   }
@@ -750,20 +784,14 @@ export function reveal(id: string): void {
 export function addSelectionToGroup(groupId: string): void {
   const before = get().board;
   const items = selectedItemIds(get());
-  commit({ action: "add to group" }, (board) => addToGroup(board, groupId, items));
+  commit({ action: "add to group", groups: () => [groupId] }, (board) => addToGroup(board, groupId, items));
   followGroups(before, [groupId]);
 }
 
 /** Tells the canvas which of the groups had no room for what was added and moved. */
 function followGroups(before: Board, groupIds: string[]): void {
   const { board } = get();
-  const movedGroups = groupIds.filter((groupId) =>
-    cardsOf(before).some((card) => {
-      if (card.groupId !== groupId) return false;
-      const [from, to] = [itemOf(before, card.id)!, itemOf(board, card.id)!];
-      return from.x !== to.x || from.y !== to.y;
-    }),
-  );
+  const movedGroups = findMoved(before, board, groupIds);
   if (movedGroups.length > 0) set({ movedGroups });
 }
 

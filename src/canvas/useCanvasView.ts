@@ -1,6 +1,6 @@
 import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
-import { centerOf } from "../board/geometry";
+import { centerOf, overlaps, union } from "../board/geometry";
 import type { Point, Rect } from "../board/types";
 import { MIN_ZOOM } from "./viewport";
 
@@ -65,6 +65,19 @@ export function useCanvasView() {
         const most = Math.min(width, canvas.width) * Math.min(height, canvas.height);
         const seen = Math.max(across, 0) * Math.max(down, 0);
         if (seen < most / 2) this.bringIntoView(box);
+      },
+      /**
+       * Moves the canvas to the boxes when nothing of them is in view, or to the first one
+       * when they do not fit into it together.
+       */
+      findAgain(boxes: Rect[]): void {
+        const canvas = document.querySelector(".canvas")!.getBoundingClientRect();
+        const { x, y, zoom } = flow.getViewport();
+        const inView = { x: -x / zoom, y: -y / zoom, width: canvas.width / zoom, height: canvas.height / zoom };
+        if (boxes.length === 0 || boxes.some((box) => overlaps(box, inView))) return;
+        const all = boxes.reduce(union);
+        const fits = all.width <= inView.width && all.height <= inView.height;
+        this.bringIntoView(fits ? all : boxes[0]!);
       },
       /** Moves and zooms the canvas until the whole box fits. */
       showBox(box: Rect): void {

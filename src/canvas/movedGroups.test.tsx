@@ -3,9 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { App } from "../App";
 import { createNote, putNote } from "../board/board";
-import { createGroup, groupFrames } from "../board/groups";
-import { emptyBoard } from "../board/types";
-import { select, startEditing, undo, useApp } from "../state/store";
+import { changeGroup, createGroup, groupBox, groupFrames } from "../board/groups";
+import { overlaps } from "../board/geometry";
+import { emptyBoard, type Board } from "../board/types";
+import { addImported, drop, redo, select, startEditing, toggleCollapsed, undo, useApp } from "../state/store";
 import { drag } from "../test/drag";
 
 /** The view, 1200 x 800 here, in the numbers of the canvas. */
@@ -81,4 +82,102 @@ test("the bar for formats makes room below a note in a group that the view has f
   await userEvent.setup().click(screen.getByRole("button", { name: "List" }));
   expect(useApp.getState().board.notes.far!.body).toBe("- a");
   expect(view()).toEqual(before);
+});
+
+/** Whether any part of the group can be seen. */
+function isSeen(id: string): boolean {
+  const { board } = useApp.getState();
+  return overlaps(groupBox(board.groups[id]!, groupFrames(board).get(id)!), view());
+}
+
+function show(board: Board, viewport: { x: number; y: number; zoom: number }) {
+  localStorage.setItem("viewport", JSON.stringify(viewport));
+  useApp.setState({ board });
+  render(<App />);
+}
+
+/** Drags the group and everything in it, as the canvas does. */
+const dragGroup = (id: string, dx: number, dy: number) => {
+  const { board } = useApp.getState();
+  const inIt = Object.values(board.notes).filter((note) => note.groupId === id);
+  act(() => drop(new Map(inIt.map(({ id, x, y }) => [id, { x: x + dx, y: y + dy }])), new Set([id])));
+};
+const look = (x: number, y: number) => {
+  const { x: left, y: top } = view();
+  drag(document.querySelector(".react-flow__pane")!, { x: 600, y: 790 }, { x: 600 + left - x, y: 790 + top - y });
+};
+
+test("undo and redo show the group that had no room, when nothing of it is in view", async () => {
+  open(4, 1);
+  const first = view();
+  await addFarNote();
+  const followed = view();
+  expect(followed).not.toEqual(first);
+  act(undo);
+  expect(isSeen("g")).toBe(true);
+  act(redo);
+  expect(isSeen("g")).toBe(true);
+});
+
+test("the same after an import that had to move the group", () => {
+  open(4, 1);
+  const { board } = useApp.getState();
+  const inside = board.notes.inside!;
+  const file = { ...emptyBoard, groups: board.groups, notes: { inside, new: { ...createNote("new", { x: 290, y: 0 }, 1), title: "New", groupId: "g" } } };
+  act(() => void addImported(file));
+  const { x, y } = useApp.getState().board.notes.inside!;
+  expect([x, y]).not.toEqual([0, 0]);
+  act(redo);
+  look(x - 300, y - 300);
+  expect(isSeen("g")).toBe(true);
+  act(undo);
+  expect(isSeen("g")).toBe(true);
+});
+
+const twoGroups = () => {
+  let board = putNote(putNote(emptyBoard, createNote("a", { x: 100, y: 200 }, 1)), createNote("b", { x: 500, y: 200 }, 1));
+  board = putNote(board, createNote("alone", { x: 100, y: 600 }, 1));
+  return createGroup(createGroup(board, "g", "G", ["a"]), "h", "H", ["b"]);
+};
+
+test("undo and redo show a group that was dragged, but only when it is out of view", () => {
+  show(twoGroups(), { x: 10, y: 10, zoom: 1 });
+  dragGroup("g", 3000, 0);
+  const before = view();
+  // Its old place is in view.
+  act(undo);
+  expect(view()).toEqual(before);
+  act(redo);
+  expect(view().x).toBeGreaterThan(before.x);
+  expect(isSeen("g")).toBe(true);
+  act(undo);
+  expect(view().x).toBeLessThan(400);
+  expect(isSeen("g")).toBe(true);
+});
+
+test("one edge of the group in view is enough for the canvas to stay", () => {
+  show(twoGroups(), { x: -350, y: 10, zoom: 1 });
+  dragGroup("g", 300, 0);
+  const before = view();
+  act(undo);
+  // Its frame ends at 358, and the view begins at 350.
+  expect(view()).toEqual(before);
+});
+
+test("a dragged note, and what only made room for an opened group, move no view", () => {
+  let board = twoGroups();
+  board = putNote(board, { ...createNote("a2", { x: 500, y: 500 }, 1), groupId: "g" });
+  board = changeGroup(board, "g", { collapsed: true });
+  show(board, { x: 10, y: 10, zoom: 1 });
+  act(() => toggleCollapsed("g"));
+  const { x, y } = useApp.getState().board.notes.b!;
+  expect([x, y]).not.toEqual([500, 200]);
+  act(() => drop(new Map([["alone", { x: 100, y: 1000 }]])));
+  look(4000, 4000);
+  const far = view();
+  expect(isSeen("h")).toBe(false);
+  for (const step of [undo, undo, redo, redo]) {
+    act(step);
+    expect(view()).toEqual(far);
+  }
 });
