@@ -285,3 +285,47 @@ test("Add does nothing either without a copy", async () => {
   expect(screen.getByRole("alert").textContent).toContain("the disk is full");
   expect(useApp.getState().board).toBe(board);
 });
+
+const pictured: BoardFile = {
+  ...{ ...other, notes: [other.notes[0]!], arrows: [] },
+  photos: ["here", "lost"].map((id, index) => ({
+    ...{ id, x: 6000 + index * 300, y: 2000, width: 240, file: `${id}.jpg`, pixelWidth: 4, pixelHeight: 3 },
+    ...{ title: "", groupId: null, noteId: null, createdAt: 1 },
+  })),
+};
+const lastAction = () => screen.getByRole("status", { name: "Last action" }).textContent;
+
+test.each([
+  ["Add", "1 note and 2 photos added, 0 already there."],
+  ["Replace", "Your notes are replaced with 1 note and 2 photos from the file."],
+])("%s says which photos have no picture, before and after", async (how, text) => {
+  const app = await start(null);
+  await choose(app, { ...ready(pictured), missing: ["lost.jpg"] } as ChosenImport);
+  expect(question()?.textContent).toContain("notes.zip has 1 note and 2 photos");
+  expect(question()?.textContent).toContain("picture files of 1 photo are not there");
+  app.backend.missing = ["lost.jpg"];
+  await app.user.click(screen.getByRole("button", { name: how }));
+  expect(lastAction()).toContain(text);
+  expect(lastAction()).toContain("1 photo is an empty frame, because its picture file is missing.");
+  expect(Object.keys(useApp.getState().board.photos)).toEqual(["here", "lost"]);
+});
+
+test("when the photos cannot be stored nothing is imported", async () => {
+  const app = await start();
+  const { board } = useApp.getState();
+  await choose(app, ready(pictured));
+  app.backend.photoProblem = "the disk is full";
+  await app.user.click(screen.getByRole("button", { name: "Add" }));
+  expect(screen.getByRole("alert").textContent).toContain("the photos could not be stored");
+  expect(screen.getByRole("alert").textContent).toContain("the disk is full");
+  expect(useApp.getState().board).toBe(board);
+});
+
+test("an export says how many photos have no picture in it", async () => {
+  const app = await start();
+  app.backend.missing = [board.photos[0]!.file];
+  await app.openSettings();
+  await app.user.click(screen.getByRole("button", { name: "Export" }));
+  // One on the canvas and one in Recently deleted have the same picture.
+  expect(result()).toContain("without 2 photos whose picture file is missing or damaged");
+});
