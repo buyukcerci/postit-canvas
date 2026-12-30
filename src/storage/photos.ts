@@ -1,7 +1,7 @@
 import type { Point } from "../board/types";
 import { groupName, hiddenIn } from "../board/groups";
 import type { Picture } from "../board/photos";
-import { addPhotos, countPhotos, picturesArrived, useApp } from "../state/store";
+import { addPhotos, countPhotos, picturesArrived, useApp, type PlaceOptions } from "../state/store";
 import { backend } from "./session";
 
 /** What the file window offers. What a file really is, its content decides. */
@@ -34,7 +34,7 @@ export async function photosAdded(): Promise<string[]> {
 export function addFiles(
   files: File[],
   center: Point,
-  options: { avoidOthers?: boolean } = {},
+  options: PlaceOptions = {},
 ): Promise<string[]> {
   if (files.length === 0) return Promise.resolve([]);
   if (waiting === 0) allProblems = [];
@@ -49,7 +49,7 @@ export function addFiles(
 async function addNow(
   files: File[],
   center: Point,
-  options: { avoidOthers?: boolean },
+  options: PlaceOptions,
 ): Promise<string[]> {
   const pictures: Picture[] = [];
   /** The names of the files by the reason why they are not added. */

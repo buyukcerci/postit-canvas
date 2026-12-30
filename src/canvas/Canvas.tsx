@@ -115,7 +115,7 @@ export function Canvas() {
   const { screenToFlowPosition } = useReactFlow();
   const view = useCanvasView();
   const files = useFiles();
-  useClipboard();
+  const mouse = useClipboard();
 
   const nodes = useMemo(
     () =>
@@ -197,6 +197,7 @@ export function Canvas() {
       className={classes.filter(Boolean).join(" ")}
       onDoubleClick={onDoubleClick}
       {...files}
+      {...mouse}
     >
       <StartSide value={startSide}>
         <ReactFlow

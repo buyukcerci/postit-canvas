@@ -16,7 +16,7 @@ import {
   type NoteText,
 } from "../board/board";
 import { cardIds, cardsOf, groupIdOf, itemOf, moveItems, rectOf } from "../board/cards";
-import { asNew } from "../board/copies";
+import { asNew, offOthers } from "../board/copies";
 import {
   centerOf,
   contains,
@@ -346,17 +346,26 @@ export function addNote(center: Point, options: { avoidOthers?: boolean } = {}):
   return id;
 }
 
+export interface PlaceOptions {
+  /** In a free place, however far that is. */
+  avoidOthers?: boolean;
+  /** Only away from where one photo would hide another one. */
+  offOthers?: boolean;
+}
+
 /**
  * Adds photos as one step and selects them, or the collapsed group that hides them. The middle
  * of the first one is at `center`. There it sticks to a note or becomes a part of a group. The
- * others lie beside it: in the same group, or else in free places.
+ * others lie beside it: in the same group, or else in free places. With `offOthers` the first
+ * one makes way for a photo that it would hide, as after a paste of a copy.
  */
 export function addPhotos(
   pictures: Picture[],
   center: Point,
-  options: { avoidOthers?: boolean } = {},
+  options: PlaceOptions = {},
 ): string[] {
   const now = Date.now();
+  const start = get().board;
   const ids: string[] = [];
   let joined: Group | undefined;
   const action = pictures.length === 1 ? "add photo" : "add photos";
@@ -371,10 +380,17 @@ export function addPhotos(
         y: Math.round(center.y - size.height / 2),
       };
       const isFirst = ids.length === 0;
-      const at = isFirst && !options.avoidOthers ? wanted : findFreeSpot(size, wanted, takenRects(next));
-      const note = isFirst && !options.avoidOthers ? noteAt(next, center) : undefined;
-      if (isFirst && !note) joined = groupAt(next, groupFrames(next), centerOf({ ...at, ...size }));
-      next = putPhoto(next, { ...photo, ...at });
+      let at = isFirst && !options.avoidOthers ? wanted : findFreeSpot(size, wanted, takenRects(next));
+      if (isFirst && options.offOthers) {
+        at = rectOf(offOthers(next, putPhoto(emptyBoard, { ...photo, ...at })), id)!;
+      }
+      const middle = centerOf({ ...at, ...size });
+      const note = isFirst && !options.avoidOthers ? noteAt(next, options.offOthers ? middle : center) : undefined;
+      if (isFirst && !note) {
+        const frames = groupFrames(next);
+        joined = groupAt(next, frames, middle) ?? (options.offOthers ? groupAt(next, frames, center) : undefined);
+      }
+      next = putPhoto(next, { ...photo, x: at.x, y: at.y });
       if (note) next = stick(next, id, note);
       else if (joined && isFirst) next = dropIntoGroup(next, joined.id, [id]);
       else if (joined) next = addToGroup(next, joined.id, [id]);
@@ -382,21 +398,62 @@ export function addPhotos(
     }
     return next;
   });
+  if (options.offOthers && joined) followGroups(start, [joined.id]);
   const { board } = get();
   select(ids.map((id) => hiddenIn(board, id)?.id ?? id));
   return ids;
 }
 
-/** Adds the notes and photos of a copy with their middle at `center`, and selects them. */
-export function paste(copy: Board, center: Point): void {
-  const { notes, photos, arrows } = asNew(copy, center, Date.now());
-  commit({ action: "paste" }, (board) => ({
-    ...board,
-    notes: { ...board.notes, ...notes },
-    photos: { ...board.photos, ...photos },
-    arrows: { ...board.arrows, ...arrows },
-  }));
-  select([...Object.keys(notes), ...Object.keys(photos)]);
+/**
+ * Adds the notes and photos of a copy with their middle at `center`, or close to it when they
+ * would hide something or be hidden there, and selects them, or the collapsed groups that hide
+ * them. They are put down as after a drag, see `drop`. What had to go from a group at `center`
+ * to a place in no group is still in that one. Gives the ids, without those of the photos on
+ * the notes.
+ */
+export function paste(copy: Board, center: Point): string[] {
+  const before = get().board;
+  const wanted = asNew(copy, center, Date.now());
+  const arrivals = offOthers(before, wanted);
+  // The photos on the new notes stay on them, wherever they end.
+  const placesIn = (from: Board) => new Map(cardsOf(from).map(({ id }) => [id, itemOf(from, id)!]));
+  const positions = placesIn(arrivals);
+  let under = new Map<string, string>();
+  const joining = new Map<string, string[]>();
+  commit({ action: "paste", groups: () => joining.keys() }, (board) => {
+    let next: Board = {
+      ...board,
+      notes: { ...board.notes, ...arrivals.notes },
+      photos: { ...board.photos, ...arrivals.photos },
+      arrows: { ...board.arrows, ...arrivals.arrows },
+    };
+    under = findNotesUnder(next, positions);
+    // The later ones win: the group at `center` counts only for what ends in no other one.
+    const targets = new Map([
+      ...findDropTargets(next, placesIn(wanted), under),
+      ...findDropTargets(next, positions, under),
+    ]);
+    for (const [id, groupId] of targets) {
+      joining.set(groupId, [...(joining.get(groupId) ?? []), id]);
+    }
+    for (const [id, noteId] of under) next = stick(next, id, noteId);
+    for (const [groupId, ids] of joining) next = dropIntoGroup(next, groupId, ids);
+    return next;
+  });
+  followGroups(before, [...joining.keys()]);
+  const { board } = get();
+  const added = [...Object.keys(arrivals.notes), ...Object.keys(arrivals.photos)];
+  select(added.map((id) => hiddenIn(board, id)?.id ?? id));
+  const texts = [];
+  if (under.size > 0) {
+    const titles = [...new Set(under.values())].map((id) => noteTitle(before.notes[id]!));
+    texts.push(`Sticks to ${titles.join(", ")}`);
+  }
+  if (joining.size > 0) {
+    texts.push(`Added to ${[...joining.keys()].map((id) => groupName(before.groups[id]!)).join(", ")}`);
+  }
+  if (texts.length > 0) set({ toast: { text: texts.join(". "), canUndo: true } });
+  return [...positions.keys()];
 }
 
 /** The note at a place on the canvas, the upper one of several. */
