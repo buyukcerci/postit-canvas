@@ -1,6 +1,6 @@
 [package]
 name = "postit-canvas"
-version = "0.5.3"
+version = "0.6.0"
 description = "Sticky notes on an endless canvas"
 edition = "2024"
 publish = false

@@ -1643,6 +1643,39 @@ check("an exported file and an older copy can be imported", async (t) => {
   await expectCount(page, ".note", 2);
 });
 
+/** Ctrl+C with a clipboard of its own: what the app puts on it. The real clipboard is not used. */
+const copySelected = (page) =>
+  page.evaluate(() => {
+    const data = new DataTransfer();
+    const event = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: data });
+    (document.activeElement ?? document.body).dispatchEvent(event);
+    return Object.fromEntries([...data.types].map((type) => [type, data.getData(type)]));
+  });
+
+/** Ctrl+V with these texts by their types on such a clipboard, and maybe a picture beside them. */
+const pasteTexts = (page, texts, picture = null) =>
+  page.evaluate(
+    ([texts, picture]) => {
+      const data = new DataTransfer();
+      for (const [type, text] of Object.entries(texts)) data.setData(type, text);
+      if (picture) {
+        const bytes = Uint8Array.from(atob(picture), (letter) => letter.charCodeAt(0));
+        data.items.add(new File([bytes], "image.png", { type: "image/png" }));
+      }
+      const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data });
+      (document.activeElement ?? document.body).dispatchEvent(event);
+    },
+    [texts, picture && picture.toString("base64")],
+  );
+
+const middleOf = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 });
+
+function assertNear(box, place, message) {
+  const middle = middleOf(box);
+  const isNear = Math.abs(middle.x - place.x) < 2 && Math.abs(middle.y - place.y) < 2;
+  assert.ok(isNear, `${message}: ${JSON.stringify(middle)}`);
+}
+
 const savedBoard = (dataDir) => JSON.parse(readFileSync(join(dataDir, "board.json"), "utf8"));
 const photoFiles = (dataDir) => readdirSync(join(dataDir, "photos")).sort();
 
@@ -1695,6 +1728,196 @@ check("pictures are dropped, pasted and chosen, and each file is kept as it is",
   for (const [index, bytes] of Object.values(files).entries()) {
     assert.ok(readFileSync(join(dataDir, "photos", photos[index].file)).equals(bytes), "byte for byte");
   }
+});
+
+check("notes and photos are copied to the mouse, and the picture stays as long as a copy needs it", async ({ open, dataDir }) => {
+  const first = await open();
+  const { page } = first;
+  await addNoteAt(page, 450, 250, "Trip\nBeach");
+  await addNoteAt(page, 800, 250, "Hotel");
+  await dragDot(page, "Trip", { x: 800, y: 250 });
+  const bytes = await drawPicture(page, {});
+  await giveFiles(page, "drop", [{ name: "a.jpg", bytes }], { x: 500, y: 330 });
+  await expectPictures(page, ["400x300"]);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await copySelected(page), {});
+  // Text that is selected in a field belongs to it, and no longer counts when the field was left.
+  await page.getByRole("searchbox").fill("Trip");
+  await page.getByRole("searchbox").selectText();
+  assert.deepEqual(await copySelected(page), {});
+  await page.locator(".search .row", { hasText: "Trip" }).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+  assert.equal((await copySelected(page))["text/plain"], "Trip\nBeach");
+  await note(page, "Trip").click({ position: { x: 20, y: 20 } });
+  await page.keyboard.down("Control");
+  await note(page, "Hotel").click();
+  await page.keyboard.up("Control");
+  const copied = await copySelected(page);
+  assert.equal(copied["text/plain"], "Trip\nBeach\n\nHotel");
+
+  // Zoomed out, so that the place on the screen is not the one on the canvas.
+  await page.mouse.move(700, 600);
+  await page.mouse.wheel(0, 200);
+  await page.waitForTimeout(300);
+  await pasteTexts(page, copied);
+  await expectCount(page, ".note", 4);
+  await expectPictures(page, ["400x300", "400x300"]);
+  const boxes = await page.locator(".react-flow__node.selected .note").evaluateAll((all) =>
+    all.map((element) => element.getBoundingClientRect().toJSON()),
+  );
+  assert.equal(boxes.length, 2);
+  const [left, right] = boxes.sort((a, b) => a.x - b.x);
+  const all = { x: left.x, y: left.y, width: right.x + right.width - left.x, height: left.height };
+  assertNear(all, { x: 700, y: 600 }, "the middle is at the mouse");
+
+  await page.keyboard.press("Control+z");
+  await expectCount(page, ".note", 2);
+  await page.keyboard.press("Control+y");
+  await page.keyboard.press("Escape");
+  await note(page, "Trip").first().click({ position: { x: 10, y: 10 } });
+  await page.keyboard.press("Delete");
+  await expectCount(page, ".photo", 1);
+  await first.close();
+  assert.equal(photoFiles(dataDir).length, 1);
+
+  // As after the month in Recently deleted, when no older copy has the original either.
+  const board = savedBoard(dataDir);
+  const [copy] = board.arrows;
+  assert.deepEqual([board.arrows.length, copy.fromSide, copy.toSide], [1, "right", "bottom"]);
+  assert.equal(board.deletedPhotos.length, 1);
+  assert.equal(board.version, 3);
+  writeFileSync(join(dataDir, "board.json"), JSON.stringify({ ...board, deleted: [], deletedPhotos: [] }));
+  rmSync(join(dataDir, "backups"), { recursive: true, force: true });
+  const second = await open();
+  await expectPictures(second.page, ["400x300"]);
+  await second.close();
+  assert.equal(photoFiles(dataDir).length, 1);
+});
+
+check("a paste joins the open group below the mouse, and one beside the canvas comes to its middle", async ({ open }) => {
+  const { page } = await open();
+  await addNoteAt(page, 420, 250, "One");
+  await addNoteAt(page, 950, 250, "Two");
+  await addNoteAt(page, 500, 640, "Three");
+  const copied = await copySelected(page);
+  await note(page, "One").click();
+  await page.keyboard.down("Control");
+  await note(page, "Two").click();
+  await page.keyboard.up("Control");
+  await page.keyboard.press("Control+g");
+  await page.keyboard.type("Trip");
+  await page.keyboard.press("Enter");
+  const frame = await page.locator(".group").boundingBox();
+
+  await page.mouse.move(685, 260);
+  await pasteTexts(page, copied);
+  await page.getByText("Added to Trip").waitFor();
+  assertNear(await note(page, "Three").last().boundingBox(), { x: 685, y: 260 }, "it stays at the mouse");
+  const after = await page.locator(".group").boundingBox();
+  assert.deepEqual([after.x, after.y, after.width], [frame.x, frame.y, frame.width]);
+
+  await page.locator("#search").hover();
+  await pasteTexts(page, { "text/plain": "Middle\r\nof the view" });
+  const canvas = await page.locator(".canvas").boundingBox();
+  assertNear(await note(page, "Middle").boundingBox(), middleOf(canvas), "the middle of the view");
+  // Excel gives the cells as a picture too. A picture alone has no text beside it.
+  await page.mouse.move(1000, 640);
+  const picture = await drawPicture(page, { type: "image/png" });
+  await pasteTexts(page, { "text/plain": "Cell\tB\r\n", "text/html": "<table></table>" }, picture);
+  await note(page, "Cell").waitFor();
+  await expectCount(page, ".note", 6);
+  await expectCount(page, ".photo", 0);
+  await pasteTexts(page, { "text/html": "<img>" }, picture);
+  await expectCount(page, ".photo", 1);
+});
+
+check("a pasted picture lands at the mouse, and a note pasted there is seen beside it", async ({ open }) => {
+  const { page } = await open();
+  const picture = await drawPicture(page, { type: "image/png" });
+  const photo = page.locator(".photo");
+  await page.mouse.move(700, 400);
+  await pasteTexts(page, {}, picture);
+  await expectPictures(page, ["400x300"]);
+  assertNear(await photo.boundingBox(), { x: 700, y: 400 }, "the picture is at the mouse");
+
+  await page.mouse.move(750, 400);
+  await pasteTexts(page, { "text/plain": "Beside" });
+  await note(page, "Beside").waitFor();
+  // A selected note lies above all others, so it is only behind the photo when it no longer is.
+  await page.keyboard.press("Escape");
+  const isSeen = await note(page, "Beside").evaluate((element) => {
+    const { left, top, right, bottom } = element.getBoundingClientRect();
+    const corners = [[left + 5, top + 5], [right - 5, top + 5], [left + 5, bottom - 5], [right - 5, bottom - 5]];
+    return corners.every(([x, y]) => element.contains(document.elementFromPoint(x, y)));
+  });
+  assert.ok(isSeen);
+  const [from, to] = [await photo.boundingBox(), await note(page, "Beside").boundingBox()];
+  assert.ok(Math.abs(to.x - from.x - from.width - 12) < 2, "it is right beside the photo");
+});
+
+check("selected text keeps Ctrl+C and Ctrl+V only until the canvas is clicked", async ({ open, dataDir }) => {
+  writeFileSync(join(dataDir, "board.json"), "{ broken");
+  const { page } = await open();
+  const message = page.getByRole("alert").locator("p").first();
+  await message.click({ clickCount: 3 });
+  assert.ok(await page.evaluate(() => getSelection().toString()), "the message is selected");
+  const picture = await drawPicture(page, { type: "image/png" });
+  await pasteTexts(page, { "text/plain": "Too early" }, picture);
+  await page.waitForTimeout(500);
+  await expectCount(page, ".note, .photo", 0);
+  await page.mouse.click(700, 500);
+  await pasteTexts(page, { "text/plain": "From elsewhere" });
+  await expectCount(page, ".note", 1);
+  await message.click({ clickCount: 3 });
+  await note(page, "From elsewhere").click();
+  assert.equal((await copySelected(page))["text/plain"], "From elsewhere");
+});
+
+check("in an open note both keys belong to the field, and elsewhere its text is copied without empty signs", async ({ open }) => {
+  const { page } = await open();
+  await page.mouse.dblclick(500, 300);
+  await page.keyboard.type("Plan");
+  const text = page.getByLabel("Text", { exact: true });
+  await text.click();
+  await page.keyboard.type("milk ");
+  await page.keyboard.press("Control+b");
+  assert.equal(await text.inputValue(), "milk ****");
+  assert.deepEqual(await copySelected(page), {});
+  await pasteTexts(page, { "text/plain": "From elsewhere" });
+  await expectCount(page, ".note", 1);
+  assert.equal(await text.inputValue(), "milk ****");
+  // A browser puts a pasted text in like this. Then the signs have something between them.
+  await page.evaluate(() => document.execCommand("insertText", false, "and eggs"));
+  assert.equal(await text.inputValue(), "milk **and eggs**");
+  await page.keyboard.press("Control+z");
+  assert.equal(await text.inputValue(), "milk ****");
+
+  await page.getByRole("button", { name: "Undo" }).focus();
+  assert.equal(await page.locator(".note.is-editing").count(), 1);
+  const copied = await copySelected(page);
+  assert.equal(copied["text/plain"], "Plan\nmilk ");
+  await page.mouse.move(900, 500);
+  await pasteTexts(page, copied);
+  await expectCount(page, ".note", 2);
+  await expectCount(page, ".note.is-editing", 0);
+  assert.ok(!(await page.locator(".canvas").innerText()).includes("*"));
+});
+
+check("a text of a megabyte can be pasted without the app standing still", async ({ open }) => {
+  const { page } = await open();
+  await page.mouse.move(700, 400);
+  const time = await page.evaluate(async () => {
+    const data = new DataTransfer();
+    data.setData("text/plain", `Long\n${"some words of a very long text\n".repeat(33_000)}`);
+    const start = performance.now();
+    document.body.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+    for (let frame = 0; frame < 2; frame++) await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    return performance.now() - start;
+  });
+  await note(page, "Long").waitFor();
+  assert.ok(time < 2000, `${Math.round(time)} ms`);
+  await page.getByText("Saved", { exact: true }).waitFor();
 });
 
 check("a photo changes its size, gets a title and is shown large in full quality", async ({ open, dataDir }) => {

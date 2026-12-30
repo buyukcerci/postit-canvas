@@ -40,13 +40,21 @@ Click the box of a checklist item to tick or untick it. The note does not have t
 
 The signs are visible while you write, and the note shows the finished look afterwards. Everything else, such as links, HTML and numbered lines, is shown as it was typed. The notes file holds the text with its signs, so nothing changes in it. Titles and tags are plain text.
 
+## Copy and paste
+
+Ctrl+C copies the selected notes and photos, and each Ctrl+V adds a copy at the mouse, or in the middle of the view when the mouse is not over the canvas. A note brings its text, its tags and the photos on it, and arrows come along when both of their ends are copied. The copy is what was there at the time of Ctrl+C, also when you change or delete the original afterwards. Groups are not copied, only the notes and photos that you select in them.
+
+A paste works like putting the things down there by hand: in a group they join it, and a photo on a note sticks to it. When a copy would hide a note or photo of its kind almost completely, it is shifted a little to the right and down. When a photo would hide a pasted note, the note goes next to the photo.
+
+Text goes both ways between the notes and other programs. In Word, for example, a copied note is its title and its text, with the signs of the formats and without the tags. Text from another program becomes one note: a first line of up to 80 characters is the title. When a program gives a text together with a picture of it, as Excel does, the text is pasted.
+
 ## Groups
 
 A group can be collapsed to a small card. When you open it again, everything in its way moves aside to the nearest free place, and goes back when you collapse the group. What you have moved in the meantime stays where you put it. After a restart of the app things stay where they are.
 
 ## Photos
 
-Drop pictures from the Explorer on the canvas, paste a copied one with Ctrl+V, or choose files with the button beside "New note". JPG, PNG, WebP and GIF work, up to 100 MB each. What a file is, its content decides and not its name.
+Drop pictures from the Explorer on the canvas, paste a copied one at the mouse with Ctrl+V, or choose files with the button beside "New note". JPG, PNG, WebP and GIF work, up to 100 MB each. What a file is, its content decides and not its name.
 
 - A photo shows all of the picture. Pull its lower right corner to change the size. A double-click on the picture shows it large in full quality, and Esc or a click closes it.
 - Double-click the lower border to write a title. The search finds photos by their titles.
