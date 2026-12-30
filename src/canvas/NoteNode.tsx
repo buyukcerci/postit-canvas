@@ -1,11 +1,10 @@
-import { Handle, Position, type NodeProps } from "@xyflow/react";
+import type { NodeProps } from "@xyflow/react";
 import { memo, useEffect, useState } from "react";
 import { NoteEditor } from "./NoteEditor";
 import { NoteText } from "./NoteText";
 import { Anchor } from "./Anchor";
-import { CENTER, type NoteNodeType } from "./nodes";
-
-const sides = [Position.Top, Position.Right, Position.Bottom, Position.Left];
+import { Dots } from "./Dots";
+import type { NoteNodeType } from "./nodes";
 
 export const NoteNode = memo(function NoteNode({ data, selected }: NodeProps<NoteNodeType>) {
   const { note, editing } = data;
@@ -45,17 +44,7 @@ export const NoteNode = memo(function NoteNode({ data, selected }: NodeProps<Not
           </ul>
         )}
       </article>
-      {/* Only where the mouse is: four of them on every note would slow down a full canvas. */}
-      {hovered &&
-        sides.map((side) => (
-          <Handle
-            key={side}
-            id={CENTER}
-            type="source"
-            position={side}
-            title="Drag to another note to connect"
-          />
-        ))}
+      {hovered && <Dots />}
     </div>
   );
 });

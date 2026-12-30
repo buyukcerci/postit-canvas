@@ -1,8 +1,9 @@
 import { Position, type Node } from "@xyflow/react";
 import { NOTE_HEIGHT, NOTE_WIDTH } from "../board/geometry";
 import { COLLAPSED_SIZE, groupBox, groupFrames, groupName, hiddenIn } from "../board/groups";
+import { photoSize, photoTitle, placeOf } from "../board/photos";
 import { noteTitle } from "../board/text";
-import type { Group, Note, Point, Rect } from "../board/types";
+import type { Board, Group, Note, Photo, Point, Rect } from "../board/types";
 import { findDropTargets, type AppState, type EditField } from "../state/store";
 
 export type NoteNodeData = { note: Note; editing: EditField | null };
@@ -15,9 +16,16 @@ export type GroupNodeData = {
   isTarget: boolean;
 };
 export type GroupNodeType = Node<GroupNodeData, "noteGroup">;
-export type CanvasNode = NoteNodeType | GroupNodeType;
+export type PhotoNodeData = {
+  photo: Photo;
+  editing: boolean;
+  /** The note below it is being written, so the photo makes way for the text. */
+  isAside: boolean;
+};
+export type PhotoNodeType = Node<PhotoNodeData, "photo">;
+export type CanvasNode = NoteNodeType | GroupNodeType | PhotoNodeType;
 
-/** Positions of notes while they are being dragged. The board gets them when the drag ends. */
+/** Positions of notes and photos while they are being dragged. The board gets them when the drag ends. */
 export type DragPositions = ReadonlyMap<string, Point>;
 
 type Input = Pick<AppState, "board" | "selection" | "editing"> & { dragged: DragPositions };
@@ -64,6 +72,29 @@ export function createNodeBuilder(): (input: Input) => CanvasNode[] {
       next.set(id, same ? old : groupNode(data, box, selected));
     }
 
+    const photos = photosByNote(board);
+    const addPhoto = (photo: Photo, isNoteSelected: boolean) => {
+      const { x, y } = placeInDrag(board, photo, dragged);
+      const selected = selection.has(photo.id);
+      const data = {
+        photo,
+        editing: editing?.id === photo.id,
+        isAside: editing !== null && editing.id === photo.noteId,
+      };
+      const zIndex = selected || isNoteSelected ? SELECTED_LAYER : 0;
+      const old = previous.get(photo.id);
+      const same =
+        old?.type === "photo" &&
+        old.data.photo === photo &&
+        old.data.editing === data.editing &&
+        old.data.isAside === data.isAside &&
+        old.selected === selected &&
+        old.zIndex === zIndex &&
+        old.position.x === x &&
+        old.position.y === y;
+      next.set(photo.id, same ? old : photoNode(data, { x, y }, selected, zIndex));
+    };
+
     for (const note of Object.values(board.notes)) {
       if (hiddenIn(board, note.id)) continue;
       const { x, y } = dragged.get(note.id) ?? note;
@@ -78,10 +109,34 @@ export function createNodeBuilder(): (input: Input) => CanvasNode[] {
         old.position.x === x &&
         old.position.y === y;
       next.set(note.id, same ? old : noteNode(note, { x, y }, selected, field));
+      // Right after the note, so that they lie on it but not on a note above it.
+      for (const photo of photos.get(note.id) ?? []) addPhoto(photo, selected);
+    }
+    for (const photo of photos.get(null) ?? []) {
+      if (!hiddenIn(board, photo.id)) addPhoto(photo, false);
     }
     previous = next;
     return [...next.values()];
   };
+}
+
+/** The photos on each note, and those on none. */
+function photosByNote(board: Board): Map<string | null, Photo[]> {
+  const photos = new Map<string | null, Photo[]>();
+  for (const photo of Object.values(board.photos)) {
+    const others = photos.get(photo.noteId);
+    if (others) others.push(photo);
+    else photos.set(photo.noteId, [photo]);
+  }
+  return photos;
+}
+
+function placeInDrag(board: Board, photo: Photo, dragged: DragPositions): Point {
+  const note = photo.noteId ? dragged.get(photo.noteId) : undefined;
+  return (
+    dragged.get(photo.id) ??
+    (note ? { x: note.x + photo.x, y: note.y + photo.y } : placeOf(board, photo))
+  );
 }
 
 /** The one handle of a node. Arrows point to it; ArrowEdge cuts them off at the edge of the box. */
@@ -127,6 +182,28 @@ function groupNode(data: GroupNodeData, box: Rect, selected: boolean): GroupNode
     style: { pointerEvents: "none" },
     connectable: false,
     ariaLabel: `Group: ${groupName(group)}, ${count === 1 ? "1 note" : `${count} notes`}`,
+  };
+}
+
+function photoNode(
+  data: PhotoNodeData,
+  position: Point,
+  selected: boolean,
+  zIndex: number,
+): PhotoNodeType {
+  const size = photoSize(data.photo);
+  return {
+    id: data.photo.id,
+    type: "photo",
+    position,
+    selected,
+    data,
+    ...size,
+    measured: size,
+    handles: centerHandle(size),
+    zIndex,
+    ariaLabel: `Photo: ${photoTitle(data.photo)}`,
+    ...(data.isAside && { className: "is-aside", style: { pointerEvents: "none" } }),
   };
 }
 

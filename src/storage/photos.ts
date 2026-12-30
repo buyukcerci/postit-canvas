@@ -1,6 +1,6 @@
 import type { Point } from "../board/types";
 import type { Picture } from "../board/photos";
-import { addPhotos, countPhotos, useApp } from "../state/store";
+import { addPhotos, countPhotos, picturesArrived, useApp } from "../state/store";
 import { backend } from "./session";
 
 /** What the file window offers. What a file really is, its content decides. */
@@ -56,6 +56,8 @@ async function addNow(
     problems.set(reason, [...(problems.get(reason) ?? []), file.name]);
   }
 
+  // The same picture may be missing in another photo.
+  if (pictures.length > 0) picturesArrived();
   const ids = pictures.length > 0 ? addPhotos(pictures, center, options) : [];
   const texts = [];
   if (ids.length > 1 || problems.size > 0) {

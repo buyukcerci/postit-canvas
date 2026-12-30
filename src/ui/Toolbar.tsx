@@ -1,10 +1,12 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { useCanvasView } from "../canvas/useCanvasView";
 import { addNote, redo, undo, useApp } from "../state/store";
 import { useLook } from "../look";
+import { useAddFiles } from "../canvas/useFiles";
+import { PICTURE_TYPES } from "../storage/photos";
 import { changeSettings } from "../storage/session";
 import { openHelp } from "./Help";
-import { FitIcon, GearIcon, HelpIcon, MoonIcon, SunIcon } from "./icons";
+import { FitIcon, GearIcon, HelpIcon, MoonIcon, PhotoIcon, SunIcon } from "./icons";
 import { openSettings } from "./SettingsDialog";
 
 export function Toolbar() {
@@ -18,6 +20,7 @@ export function Toolbar() {
       >
         + New note
       </button>
+      <PhotoButton />
       <TravelButton name="Undo" keys="Ctrl+Z" step="past" onClick={undo} />
       <TravelButton name="Redo" keys="Ctrl+Y" step="future" onClick={redo} />
       <span className="spacer" />
@@ -33,6 +36,33 @@ export function Toolbar() {
         <HelpIcon />
       </IconButton>
     </header>
+  );
+}
+
+/** Opens the window of the system to choose pictures. */
+function PhotoButton() {
+  const input = useRef<HTMLInputElement>(null);
+  const add = useAddFiles();
+  return (
+    <>
+      <IconButton name="Add photos" onClick={() => input.current?.click()}>
+        <PhotoIcon />
+      </IconButton>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        hidden
+        accept={PICTURE_TYPES}
+        aria-label="Picture files"
+        onChange={(event) => {
+          const files = [...(event.target.files ?? [])];
+          // Otherwise the same files could not be chosen a second time.
+          event.target.value = "";
+          add(files);
+        }}
+      />
+    </>
   );
 }
 

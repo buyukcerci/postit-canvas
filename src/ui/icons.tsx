@@ -16,6 +16,14 @@ export const FitIcon = () => (
   </Icon>
 );
 
+export const PhotoIcon = () => (
+  <Icon>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="1.5" />
+    <circle cx="8.5" cy="9.5" r="1.6" />
+    <path d="M4 17l5-4.5 3 2.5 4-4 4.5 4.5" />
+  </Icon>
+);
+
 export const SunIcon = () => (
   <Icon>
     <circle cx="12" cy="12" r="4" />

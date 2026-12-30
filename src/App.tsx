@@ -6,6 +6,7 @@ import { CloseQuestion } from "./ui/CloseQuestion";
 import { FormatBar } from "./ui/FormatBar";
 import { Help } from "./ui/Help";
 import { ImportQuestion } from "./ui/ImportQuestion";
+import { LargePhoto } from "./ui/LargePhoto";
 import { Messages } from "./ui/Messages";
 import { SelectionBar } from "./ui/SelectionBar";
 import { SettingsDialog } from "./ui/SettingsDialog";
@@ -43,6 +44,7 @@ function Desk() {
       </div>
       <Help />
       <SettingsDialog />
+      <LargePhoto />
       <ImportQuestion />
       <TrayExplanation />
       <CloseQuestion />

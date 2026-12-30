@@ -17,7 +17,10 @@ export function keepBrowserOut(): void {
   for (const type of ["dragover", "drop"] as const) {
     window.addEventListener(type, (event) => {
       const target = event.target as Element | null;
-      if (!target?.closest("input, textarea")) event.preventDefault();
+      // Text can be dropped in a text field. Files are only for the canvas, see useFiles.ts.
+      const isFile = event.dataTransfer?.types.includes("Files") ?? false;
+      if (isFile && !target?.closest(".canvas")) event.dataTransfer!.dropEffect = "none";
+      if (isFile || !target?.closest("input, textarea")) event.preventDefault();
     });
   }
 }

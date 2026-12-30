@@ -12,15 +12,18 @@ import {
   type OnNodesChange,
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { cardsOf, itemOf, rectOf } from "../board/cards";
 import { nearestSide, noteRect, union } from "../board/geometry";
+import { PHOTO_FOOT } from "../board/photos";
 import type { Board, Point, Side } from "../board/types";
-import { groupBox, groupFrames, notesOf } from "../board/groups";
+import { groupBox, groupFrames } from "../board/groups";
 import {
   addNote,
   connectNotes,
   drop,
   nudge,
   select,
+  showLarge,
   startEditing,
   toggleCollapsed,
   useApp,
@@ -32,10 +35,12 @@ import { NewArrow, nodeAt, StartSide } from "./NewArrow";
 import { NoteNode } from "./NoteNode";
 import { createNodeBuilder, type CanvasNode, type DragPositions } from "./nodes";
 import { arrowBoxes, createOuterEdgeBuilder, everywhere, findOuterArrows } from "./outerArrows";
+import { PhotoNode } from "./PhotoNode";
 import { useCanvasView } from "./useCanvasView";
+import { useFiles } from "./useFiles";
 import { loadViewport, MAX_ZOOM, MIN_ZOOM, saveViewport } from "./viewport";
 
-const nodeTypes = { note: NoteNode, noteGroup: GroupNode };
+const nodeTypes = { note: NoteNode, noteGroup: GroupNode, photo: PhotoNode };
 const edgeTypes = { arrow: ArrowEdge };
 const noDrag: DragPositions = new Map();
 const multiSelectKeys = ["Control", "Meta", "Shift"];
@@ -43,20 +48,23 @@ const multiSelectKeys = ["Control", "Meta", "Shift"];
 const proOptions = { hideAttribution: true };
 
 /**
- * React Flow moves notes and groups. For the board, moving a group is moving
- * the notes in it. Whole numbers keep the file readable and the frames sharp.
+ * React Flow moves notes, photos and groups. For the board, moving a group is moving
+ * what is in it. Whole numbers keep the file readable and the frames sharp.
  */
-function notePositions(board: Board, moved: Map<string, Point>): Map<string, Point> {
+function itemPositions(board: Board, moved: Map<string, Point>): Map<string, Point> {
   const positions = new Map<string, Point>();
   const frames = groupFrames(board);
   for (const [id, to] of moved) {
     const from = frames.get(id);
     if (!from) continue;
-    for (const note of notesOf(board, id)) {
-      positions.set(note.id, rounded(note.x + to.x - from.x, note.y + to.y - from.y));
+    for (const card of cardsOf(board)) {
+      if (card.groupId !== id) continue;
+      // The card of a note with photos can start left of the note.
+      const { x, y } = itemOf(board, card.id)!;
+      positions.set(card.id, rounded(x + to.x - from.x, y + to.y - from.y));
     }
   }
-  for (const [id, to] of moved) if (board.notes[id]) positions.set(id, rounded(to.x, to.y));
+  for (const [id, to] of moved) if (itemOf(board, id)) positions.set(id, rounded(to.x, to.y));
   return positions;
 }
 
@@ -90,6 +98,7 @@ export function Canvas() {
   const [defaultViewport] = useState(loadViewport);
   const { screenToFlowPosition } = useReactFlow();
   const view = useCanvasView();
+  const files = useFiles();
 
   const nodes = useMemo(
     () => buildNodes({ board, selection, editing, dragged }),
@@ -111,6 +120,11 @@ export function Canvas() {
     if (!editing) return;
     const { board } = useApp.getState();
     const note = board.notes[editing.id];
+    if (board.photos[editing.id]) {
+      const { x, y, width, height } = rectOf(board, editing.id)!;
+      view.bringIntoView({ x, y: y + height - PHOTO_FOOT, width, height: PHOTO_FOOT });
+      return;
+    }
     const frame = groupFrames(board).get(editing.id);
     // Of a group this is the corner with its name.
     const corner = note ?? frame;
@@ -137,7 +151,7 @@ export function Canvas() {
       dragging ||= change.dragging ?? false;
     }
     if (moved.size === 0) return;
-    const positions = notePositions(useApp.getState().board, moved);
+    const positions = itemPositions(useApp.getState().board, moved);
     if (dragging) {
       isDragging.current = true;
       setDragged(positions);
@@ -182,7 +196,11 @@ export function Canvas() {
   };
 
   return (
-    <div className={startSide ? "canvas is-connecting" : "canvas"} onDoubleClick={onDoubleClick}>
+    <div
+      className={startSide ? "canvas is-connecting" : "canvas"}
+      onDoubleClick={onDoubleClick}
+      {...files}
+    >
       <StartSide value={startSide}>
         <ReactFlow
           nodes={flowNodes}
@@ -207,6 +225,10 @@ export function Canvas() {
             if (useApp.getState().editing?.id === node.id) return;
             const target = event.target as Element;
             if (target.closest("button")) return;
+            if (node.type === "photo" && target.closest(".photo-picture")) {
+              showLarge(node.id);
+              return;
+            }
             if (node.type === "noteGroup" && node.data.group.collapsed) {
               toggleCollapsed(node.id);
               return;
@@ -237,6 +259,8 @@ export function Canvas() {
       {nodes.length === 0 && (
         <p className="empty-hint">
           Double-click anywhere to add your first note, or press <kbd>N</kbd>
+          <br />
+          Drag pictures here to add photos
         </p>
       )}
     </div>

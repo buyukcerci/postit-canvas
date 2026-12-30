@@ -1,6 +1,6 @@
 import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
-import { centerOf, NOTE_HEIGHT, NOTE_WIDTH } from "../board/geometry";
+import { centerOf } from "../board/geometry";
 import type { Point, Rect } from "../board/types";
 import { MIN_ZOOM } from "./viewport";
 
@@ -30,10 +30,13 @@ export function useCanvasView() {
         const nodes = document.querySelectorAll<HTMLElement>(".react-flow__node");
         return [...nodes].some((node) => node.dataset.id === id);
       },
-      /** Moves the canvas until the note is in the middle, close enough to read. */
-      showNote(note: Point): void {
-        void flow.setCenter(note.x + NOTE_WIDTH / 2, note.y + NOTE_HEIGHT / 2, {
-          zoom: Math.max(flow.getZoom(), 0.8),
+      /** Moves the canvas until the note or photo is in the middle, close enough to read. */
+      showItem(box: Rect): void {
+        const canvas = document.querySelector(".canvas")!.getBoundingClientRect();
+        const { x, y } = centerOf(box);
+        const fit = Math.min(canvas.width / box.width, canvas.height / box.height) / 1.2;
+        void flow.setCenter(x, y, {
+          zoom: Math.max(flow.getZoom(), Math.min(0.8, fit)),
           duration: 300,
         });
       },

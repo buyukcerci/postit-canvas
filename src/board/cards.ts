@@ -47,7 +47,7 @@ export function findCards(board: Board, moved?: ReadonlyMap<string, Point>): Map
       continue;
     }
     const card = cards.get(noteId);
-    if (!card || moved?.has(id)) continue;
+    if (!card || (moved?.has(id) && !moved.has(noteId))) continue;
     const { x, y } = moved?.get(noteId) ?? board.notes[noteId]!;
     Object.assign(card, union(card, { x: x + photo.x, y: y + photo.y, ...photoSize(photo) }));
   }

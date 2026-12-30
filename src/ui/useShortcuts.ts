@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { groupIdOf } from "../board/cards";
 import { useCanvasView } from "../canvas/useCanvasView";
 import {
   addNote,
@@ -13,6 +14,7 @@ import {
   selectedArrowIds,
   selectedGroupIds,
   selectedItemIds,
+  showLarge,
   startEditing,
   toggleCollapsed,
   toggleDirected,
@@ -26,22 +28,24 @@ import { focusSearch } from "./Search";
 export const shortcuts: [keys: string, action: string][] = [
   ["N", "New note"],
   ["Ctrl + F", "Search the titles"],
-  ["Enter", "Write in the selected note, or rename the group"],
+  ["Enter", "Write in the selected note, or name the photo or group"],
+  ["V", "Show the selected photo large"],
+  ["Ctrl + V", "Add a copied picture as a photo"],
   ["Esc", "Finish writing, or select nothing"],
   ["Ctrl + B", "Bold, while writing the text of a note"],
   ["Ctrl + I", "Italic, while writing the text of a note"],
   ["Enter in a list", "Next item; in an empty item it ends the list"],
-  ["Delete", "Delete what is selected; the notes of a group stay"],
-  ["Ctrl + G", "Group the selected notes"],
-  ["Ctrl + Shift + G", "Take the selected notes out of their group"],
+  ["Delete", "Delete what is selected; what is in a group stays"],
+  ["Ctrl + G", "Group the selected notes and photos"],
+  ["Ctrl + Shift + G", "Take the selected notes and photos out of their group"],
   ["C", "Collapse or expand the selected group"],
-  ["L", "Connect the two selected notes"],
+  ["L", "Connect the two selected notes or photos"],
   ["D", "Switch the selected arrow between directed and undirected"],
   ["R", "Reverse the selected arrow"],
   ["Ctrl + Z", "Undo"],
   ["Ctrl + Y", "Redo"],
-  ["Arrow keys", "Move the selected notes"],
-  ["Ctrl + A", "Select all notes"],
+  ["Arrow keys", "Move the selected notes and photos"],
+  ["Ctrl + A", "Select all notes and photos"],
   ["Ctrl + 0", "Show everything"],
   ["Ctrl + + / −", "Zoom in or out"],
   ["?", "Show this list"],
@@ -61,13 +65,17 @@ export const mouseTips: [gesture: string, action: string][] = [
   ["Double-click the canvas", "New note at that place"],
   ["Double-click a note", "Write in it"],
   ["Click a checklist box", "Tick or untick it"],
+  ["Drop pictures on the canvas", "Add photos: JPG, PNG, WebP or GIF"],
+  ["Double-click a photo", "See it large, or write its title on the lower border"],
+  ["Drag the corner of a photo", "Change its size"],
+  ["Drag a photo onto a note", "Stick it to the note; drag it away to take it off"],
   ["Drag a dot on the edge of a note", "Connect it with another note, or move their arrow"],
-  ["Drag a note into a group", "Add it to the group"],
-  ["Drag the name of a group", "Move all its notes"],
+  ["Drag a note or photo into a group", "Add it to the group"],
+  ["Drag the name of a group", "Move everything in it"],
   ["Drag the canvas", "Look around"],
   ["Wheel", "Zoom, or scroll the text of the selected note"],
-  ["Shift + drag", "Select the notes in a box"],
-  ["Ctrl + click", "Add a note to the selection"],
+  ["Shift + drag", "Select the notes and photos in a box"],
+  ["Ctrl + click", "Add a note or photo to the selection"],
 ];
 
 function isTyping(target: EventTarget | null): boolean {
@@ -118,23 +126,25 @@ export function useShortcuts(): void {
       if (key === "Delete" || key === "Backspace") return deleteSelection;
       if (key === "Escape") return () => select([]);
 
-      const notes = selectedItemIds(useApp.getState());
+      const items = selectedItemIds(useApp.getState());
       const groups = selectedGroupIds(useApp.getState());
-      const [first, second] = notes;
-      const only = notes.length + groups.length === 1 ? (first ?? groups[0]) : undefined;
+      const [first, second] = items;
+      const only = items.length + groups.length === 1 ? (first ?? groups[0]) : undefined;
       if (key === "Enter" && only) {
         const onButton = (event.target as Element).closest("button, a, summary");
         return onButton ? undefined : () => startEditing(only);
       }
+      const { board } = useApp.getState();
+      if (key === "v" && only && board.photos[only]) return () => showLarge(only);
       if (key === "c" && only) {
-        const group = groups[0] ?? useApp.getState().board.notes[only]?.groupId;
+        const group = groups[0] ?? groupIdOf(board, only);
         return group ? () => toggleCollapsed(group) : undefined;
       }
-      if (key === "l" && first && second && notes.length === 2) {
+      if (key === "l" && first && second && items.length === 2) {
         return () => connectNotes(first, second);
       }
       const [arrow, ...otherArrows] = selectedArrowIds(useApp.getState());
-      if (arrow && otherArrows.length === 0 && notes.length + groups.length === 0) {
+      if (arrow && otherArrows.length === 0 && items.length + groups.length === 0) {
         if (key === "d") return () => toggleDirected(arrow);
         if (key === "r") return () => reverse(arrow);
       }

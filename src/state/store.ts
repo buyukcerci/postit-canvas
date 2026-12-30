@@ -102,6 +102,8 @@ export interface AppState {
   editing: { id: string; field: EditField } | null;
   /** The photo that is shown large over the window. */
   largePhoto: string | null;
+  /** Goes up when picture files have come in, so that empty frames look for their picture again. */
+  pictureRound: number;
   /** The groups that moved last because they had no room for added notes. They should be in view. */
   movedGroups: readonly string[];
   /** The canvas is usable only in "ready". */
@@ -131,6 +133,7 @@ export const initialState: AppState = {
   selection: new Set(),
   editing: null,
   largePhoto: null,
+  pictureRound: 0,
   movedGroups: [],
   phase: { status: "loading" },
   settings: { look: null, closeToTray: true, trayExplained: false },
@@ -379,6 +382,10 @@ export function showLarge(id: string | null): void {
   set({ largePhoto: id });
 }
 
+export function picturesArrived(): void {
+  set((state) => ({ pictureRound: state.pictureRound + 1 }));
+}
+
 export function writeNote(id: string, text: Partial<NoteText>): void {
   commit({ action: "edit note", joinAs: `edit ${id}` }, (board) =>
     editNote(board, id, text, Date.now()),
@@ -411,7 +418,9 @@ export function drop(positions: ReadonlyMap<string, Point>): void {
   const under = findNotesUnder(before, positions);
   const changed = commit({ action: "move" }, (board) => {
     let next = moveItems(board, positions);
-    for (const id of positions.keys()) next = stick(next, id, under.get(id) ?? null);
+    for (const id of positions.keys()) {
+      if (!goesWithNote(board, id, positions)) next = stick(next, id, under.get(id) ?? null);
+    }
     const dropped = new Map<string, string[]>();
     for (const [id, groupId] of findDropTargets(board, positions, under)) {
       dropped.set(groupId, [...(dropped.get(groupId) ?? []), id]);
@@ -434,6 +443,12 @@ export function drop(positions: ReadonlyMap<string, Point>): void {
   if (texts.length > 0) set({ toast: { text: texts.join(". "), canUndo: true } });
 }
 
+/** Whether this is a photo on a note that is on the move as well. Then nothing changes between them. */
+function goesWithNote(board: Board, id: string, positions: ReadonlyMap<string, Point>): boolean {
+  const noteId = board.photos[id]?.noteId;
+  return Boolean(noteId && positions.has(noteId));
+}
+
 /** A photo sticks to a note when at least this part of the smaller of the two is covered. */
 const STICKS_FROM = 0.2;
 
@@ -447,7 +462,9 @@ export function findNotesUnder(
   positions: ReadonlyMap<string, Point>,
 ): Map<string, string> {
   const found = new Map<string, string>();
-  const photos = [...positions].filter(([id]) => board.photos[id]);
+  const photos = [...positions].filter(
+    ([id]) => board.photos[id] && !goesWithNote(board, id, positions),
+  );
   if (photos.length === 0) return found;
   const notes = Object.values(board.notes).filter(
     ({ id }) => !positions.has(id) && !hiddenIn(board, id),
@@ -478,7 +495,9 @@ export function findDropTargets(
   // A photo that is pulled off a note is in no group any more.
   const isPulled = (id: string) => Boolean(board.photos[id]?.noteId);
   const isLoose = (id: string) => itemOf(board, id) && (isPulled(id) || !groupIdOf(board, id));
-  const loose = [...positions].filter(([id]) => isLoose(id) && !under.has(id));
+  const loose = [...positions].filter(
+    ([id]) => isLoose(id) && !under.has(id) && !goesWithNote(board, id, positions),
+  );
   if (loose.length === 0) return targets;
   // A group that moves along is not a target: its frame was simply dragged together with the note.
   const others = [...positions.keys()].filter((id) => !isPulled(id));

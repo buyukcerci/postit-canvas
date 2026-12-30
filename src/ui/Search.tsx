@@ -1,4 +1,5 @@
 import { useMemo, useState, type KeyboardEvent } from "react";
+import { noteRect } from "../board/geometry";
 import { groupName } from "../board/groups";
 import { noteTitle, searchKey } from "../board/text";
 import type { Note } from "../board/types";
@@ -30,7 +31,7 @@ export function Search() {
 
   const choose = (note: Note) => {
     reveal(note.id);
-    view.showNote(note);
+    view.showItem(noteRect(note));
   };
 
   // Up and down walk through the field and the rows.

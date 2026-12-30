@@ -1,4 +1,11 @@
-import { addImported, countPhotos, replaceBoard, useApp, type TransferResult } from "../state/store";
+import {
+  addImported,
+  countPhotos,
+  picturesArrived,
+  replaceBoard,
+  useApp,
+  type TransferResult,
+} from "../state/store";
 import type { ChosenImport } from "./backend";
 import { fromImport, toFile } from "./boardFile";
 import { backend } from "./session";
@@ -81,6 +88,7 @@ export async function importNotes(how: "add" | "replace"): Promise<string[] | nu
     await backend.keepCopy(toFile(board));
     problem = "Nothing was imported, because the photos could not be stored.";
     missing = await backend.bringPhotos();
+    picturesArrived();
   } catch (error) {
     useApp.setState({ importProblem: { text: problem, detail: String(error) } });
     return null;

@@ -17,6 +17,12 @@
   --paper: light-dark(#fdf0b4, #4d4425);
   --paper-edge: light-dark(#ead98c, #6e6236);
   --paper-ink-soft: light-dark(#6d685e, #c4bb9c);
+  /* The frame of a photo is light in both looks, like the paper of an instant camera. */
+  --photo: light-dark(#ffffff, #dedacf);
+  --photo-edge: light-dark(#d9d4c7, #b9b4a6);
+  --photo-ink: light-dark(#2f2d29, #2f2d29);
+  --photo-ink-soft: light-dark(#6d685e, #5b564c);
+  --photo-empty: light-dark(#ebe7dc, #c6c1b3);
   --tag: light-dark(#ecdca0, #655a34);
   --tag-hover: light-dark(#dbc985, #716539);
   --frame: light-dark(#cfc8b6, #58544a);
@@ -228,7 +234,8 @@ kbd {
   outline: none;
 }
 
-.react-flow__node:focus-visible .note {
+.react-flow__node:focus-visible .note,
+.react-flow__node:focus-visible .photo {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -423,6 +430,149 @@ h5.text-heading {
 
 .note ::placeholder {
   color: var(--paper-ink-soft);
+}
+
+/* Photos. The width of the border and the height below the picture are in board/photos.ts. */
+
+.photo {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border-radius: 3px;
+  background: var(--photo);
+  box-shadow: 0 0 0 1px var(--photo-edge), var(--shadow);
+  color: var(--photo-ink);
+}
+
+.react-flow__node.selected .photo {
+  box-shadow: 0 0 0 2px var(--accent), var(--shadow);
+}
+
+/* The text of the note below can be read and clicked while it is being written. */
+.react-flow__node.is-aside {
+  opacity: 0.15;
+}
+
+.photo-picture {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--photo-empty);
+}
+
+.photo-picture img,
+.large-picture img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.photo-missing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  overflow: hidden;
+  color: var(--photo-ink-soft);
+  font-size: 12px;
+  text-align: center;
+}
+
+.photo-title {
+  flex: none;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0 2px;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 42px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.photo-title.is-empty {
+  color: var(--photo-ink-soft);
+  font-size: 12px;
+}
+
+input.photo-title {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  cursor: text;
+  user-select: text;
+}
+
+.photo ::placeholder {
+  color: var(--photo-ink-soft);
+}
+
+.photo-corner {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 22px;
+  height: 22px;
+  cursor: nwse-resize;
+}
+
+.photo-corner::after {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 11px;
+  height: 11px;
+  border: solid var(--accent);
+  border-width: 0 3px 3px 0;
+  border-radius: 0 0 4px;
+  content: "";
+}
+
+/* A photo over the whole window */
+
+.large-photo {
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 3px;
+  background: var(--photo);
+  color: var(--photo-ink);
+  cursor: zoom-out;
+}
+
+.large-photo figure {
+  margin: 0;
+  padding: 1vmin;
+}
+
+.large-picture {
+  position: relative;
+  min-width: 120px;
+  background: var(--photo-empty);
+}
+
+.large-photo figcaption {
+  /* A long title is wrapped and does not make the photo wider. */
+  width: 0;
+  min-width: 100%;
+  max-height: 8vh;
+  padding: 1vmin 0 0;
+  overflow: hidden;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.large-photo p {
+  margin: 0;
+  padding: 24px;
 }
 
 /* Help */
@@ -667,6 +817,27 @@ dialog::backdrop {
   color: var(--ink-soft);
 }
 
+.row-photo {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--photo-empty);
+}
+
+.row-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.row-photo .photo-missing {
+  font-size: 0;
+}
+
 .button.is-small {
   min-height: 24px;
   padding: 1px 9px;
@@ -740,7 +911,8 @@ dialog::backdrop {
   content: "";
 }
 
-.canvas.is-connecting .react-flow__node:hover .note {
+.canvas.is-connecting .react-flow__node:hover .note,
+.canvas.is-connecting .react-flow__node:hover .photo {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow);
 }
