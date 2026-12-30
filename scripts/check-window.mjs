@@ -545,6 +545,34 @@ check("a group collapses with its arrows, moves as one and comes back", async ({
   assert.ok(Math.abs(after.x - before.x + 20) < 3 && Math.abs(after.y - before.y + 30) < 3);
 });
 
+check("a click selects only the clicked one of several notes, and a drag keeps all", async ({ open }) => {
+  const { page } = await open();
+  await addNoteAt(page, 450, 250, "One");
+  await addNoteAt(page, 750, 250, "Two");
+  await addNoteAt(page, 1050, 250, "Three");
+  const selected = ".react-flow__node.selected";
+  await page.keyboard.press("Control+a");
+  await expectCount(page, selected, 3);
+  const before = await note(page, "Three").boundingBox();
+  await drag(page, { x: 450, y: 250 }, { x: 450, y: 400 });
+  await expectCount(page, selected, 3);
+  assert.ok(Math.abs((await note(page, "Three").boundingBox()).y - before.y - 150) < 3);
+
+  await page.mouse.click(750, 400);
+  await expectCount(page, selected, 1);
+  await page.getByText("1 note", { exact: true }).waitFor();
+  await page.keyboard.down("Control");
+  await page.mouse.click(450, 400);
+  await expectCount(page, selected, 2);
+  await page.mouse.click(750, 400);
+  await page.keyboard.up("Control");
+  await expectCount(page, selected, 1);
+  assert.match(await page.locator(selected).innerText(), /One/);
+  await page.keyboard.press("Control+a");
+  await page.mouse.dblclick(1050, 400);
+  assert.equal(await page.getByLabel("Title", { exact: true }).inputValue(), "Three");
+});
+
 check("a search result moves the canvas to a note in a collapsed group", async ({ open }) => {
   const { page } = await open();
   await addNoteAt(page, 480, 260, "Far away");

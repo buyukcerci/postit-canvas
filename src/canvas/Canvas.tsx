@@ -197,6 +197,12 @@ export function Canvas() {
           connectOnClick={false}
           onConnectStart={onConnectStart}
           onConnectEnd={onConnectEnd}
+          // React Flow leaves a selected note as it is, together with all the others.
+          onNodeClick={(event, node) => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+            const { selection } = useApp.getState();
+            if (selection.size > 1 && selection.has(node.id)) select([node.id]);
+          }}
           onNodeDoubleClick={(event, node) => {
             if (useApp.getState().editing?.id === node.id) return;
             const target = event.target as Element;
