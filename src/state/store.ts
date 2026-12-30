@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { closeGroup, openGroup } from "../board/aside";
 import {
   connect,
   createNote,
@@ -623,7 +624,7 @@ export function restore(id: string): void {
 
 function expandFor(board: Board, id: string): Board {
   const groupId = groupIdOf(board, id);
-  return groupId ? changeGroup(board, groupId, { collapsed: false }) : board;
+  return groupId ? openGroup(board, groupId) : board;
 }
 
 /**
@@ -706,7 +707,7 @@ export function groupTag(tag: string): string | null {
   const newId = groupId ?? "";
   if (added > 0) {
     commit({ action: `group "${tag}"` }, (board) =>
-      changeGroup(groupByTag(board, tag, newId).board, newId, { collapsed: false }),
+      openGroup(groupByTag(board, tag, newId).board, newId),
     );
   }
   if (groupId) select([groupId]);
@@ -761,7 +762,7 @@ export function toggleCollapsed(id: string): void {
   if (!group) return;
   const collapsed = !group.collapsed;
   commit({ action: collapsed ? "collapse group" : "expand group" }, (board) =>
-    changeGroup(board, id, { collapsed }),
+    collapsed ? closeGroup(board, id) : openGroup(board, id),
   );
   select([id]);
 }

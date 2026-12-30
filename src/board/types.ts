@@ -79,6 +79,31 @@ export interface DeletedPhoto {
   withNote: boolean;
 }
 
+/** One time that something has made room. */
+export interface AsideStep {
+  /** The open group that it made room for. Null when that is closed and the old place still taken. */
+  groupId: string | null;
+  /** The way back from where it is now. */
+  back: Point;
+  /** What it overlapped there already. That is no reason not to go back. */
+  over: string[];
+}
+
+/**
+ * Where the user has not moved something since: the places of the notes and photos in a group,
+ * or that of a single one, by their ids. The frame of a group would not do, because it also
+ * changes with what is in the group.
+ */
+export type KnownPlaces = Readonly<Record<string, Point>>;
+
+/** What has made room for open groups, to put it back when they are closed. */
+export interface Aside {
+  /** By the id of the note, photo or group: where it was put, and the steps there, the oldest first. */
+  moved: Readonly<Record<string, { places: KnownPlaces; steps: readonly AsideStep[] }>>;
+  /** Where the groups are that others have made room for. */
+  opened: Readonly<Record<string, KnownPlaces>>;
+}
+
 /**
  * Everything the user has made. A board is never changed in place: every
  * operation in board.ts returns a new one that shares the untouched parts.
@@ -92,6 +117,8 @@ export interface Board {
   photos: Readonly<Record<string, Photo>>;
   /** By the id of the photo. A photo is either here or in `photos`. */
   deletedPhotos: Readonly<Record<string, DeletedPhoto>>;
+  /** Only in memory, not in the file. It is a part of the board so that undo takes it along. */
+  aside?: Aside;
 }
 
 export const emptyBoard: Board = {
