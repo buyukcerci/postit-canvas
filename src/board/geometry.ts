@@ -98,23 +98,32 @@ export function nearestPlace(
   rings: number,
   isFree: (at: Point) => boolean,
 ): Point | undefined {
-  const step = (NOTE_WIDTH + GAP) / 2;
   for (let ring = 0; ring < rings; ring++) {
-    const candidates: Point[] = [];
-    for (let i = -ring; i <= ring; i++) {
-      for (let j = -ring; j <= ring; j++) {
-        if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
-        candidates.push({ x: wanted.x + i * step, y: wanted.y + j * step });
-      }
+    for (const step of stepsOf(ring)) {
+      const at = { x: wanted.x + step.x, y: wanted.y + step.y };
+      if (isFree(at)) return at;
     }
-    candidates.sort(
-      (a, b) =>
-        Math.hypot(a.x - wanted.x, a.y - wanted.y) - Math.hypot(b.x - wanted.x, b.y - wanted.y),
-    );
-    const free = candidates.find(isFree);
-    if (free) return free;
   }
   return undefined;
+}
+
+const ringSteps: Point[][] = [];
+
+/** The steps from the middle to the places on a ring, the closest first. They are kept for the next search. */
+function stepsOf(ring: number): Point[] {
+  const known = ringSteps[ring];
+  if (known) return known;
+  const length = (NOTE_WIDTH + GAP) / 2;
+  const steps: Point[] = [];
+  for (let i = -ring; i <= ring; i++) {
+    const isEnd = Math.abs(i) === ring;
+    for (let j = -ring; j <= ring; j += isEnd ? 1 : 2 * ring) {
+      steps.push({ x: i * length, y: j * length });
+    }
+  }
+  steps.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+  ringSteps[ring] = steps;
+  return steps;
 }
 
 /** A part of the canvas that may go on without an end. Its edges do not belong to it. */
@@ -125,24 +134,30 @@ export interface Area {
   bottom: number;
 }
 
+/** Whether all of the second area is in the first one. */
+export function includes(area: Area, { left, top, right, bottom }: Area): boolean {
+  return area.left <= left && area.top <= top && area.right >= right && area.bottom >= bottom;
+}
+
 /** Of all places that are in none of the areas the closest one to `wanted`. */
 export function closestOutside(wanted: Point, areas: Area[]): Point | undefined {
   // The closest place is straight above, below or beside, or else on a left or right edge.
   const lines = [...new Set([wanted.x, ...areas.flatMap(({ left, right }) => [left, right])])]
     .filter(Number.isFinite)
     .sort((a, b) => Math.abs(a - wanted.x) - Math.abs(b - wanted.x));
+  const byTop = areas.toSorted((a, b) => a.top - b.top);
+  const byBottom = areas.toSorted((a, b) => b.bottom - a.bottom);
   let closest: Point | undefined;
   let distance = Infinity;
   for (const x of lines) {
     const across = Math.abs(x - wanted.x);
     if (across >= distance) break;
-    const inWay = areas.filter(({ left, right }) => left < x && x < right);
     let [up, down] = [wanted.y, wanted.y];
-    for (const { top, bottom } of inWay.sort((a, b) => a.top - b.top)) {
-      if (top < down && down < bottom) down = bottom;
+    for (const { left, top, right, bottom } of byTop) {
+      if (left < x && x < right && top < down && down < bottom) down = bottom;
     }
-    for (const { top, bottom } of inWay.sort((a, b) => b.bottom - a.bottom)) {
-      if (top < up && up < bottom) up = top;
+    for (const { left, top, right, bottom } of byBottom) {
+      if (left < x && x < right && top < up && up < bottom) up = top;
     }
     for (const y of [down, up]) {
       const length = Math.hypot(across, y - wanted.y);
@@ -157,15 +172,74 @@ export function padded({ x, y, width, height }: Rect, space: number): Rect {
   return { x: x - space, y: y - space, width: width + 2 * space, height: height + 2 * space };
 }
 
+/**
+ * Boxes on the canvas, sorted into cells about as large as a note. To find out whether
+ * a place is taken, only the boxes in the cells there have to be looked at.
+ */
+export class Boxes {
+  private cells = new Map<number, Map<number, Rect[]>>();
+  /** Boxes over very many cells. There are few of them. */
+  private large: Rect[] = [];
+
+  constructor(boxes: Rect[] = []) {
+    for (const box of boxes) this.add(box);
+  }
+
+  add(box: Rect): void {
+    const { left, top, right, bottom } = cellsOf(box);
+    if ((right - left + 1) * (bottom - top + 1) > 4000) {
+      this.large.push(box);
+      return;
+    }
+    for (let x = left; x <= right; x++) {
+      const column = this.cells.get(x) ?? new Map<number, Rect[]>();
+      this.cells.set(x, column);
+      for (let y = top; y <= bottom; y++) {
+        const cell = column.get(y);
+        if (cell) cell.push(box);
+        else column.set(y, [box]);
+      }
+    }
+  }
+
+  /** Whether one of the boxes overlaps this one. */
+  meet(box: Rect): boolean {
+    const { left, top, right, bottom } = cellsOf(box);
+    const all = (right - left + 1) * (bottom - top + 1) > 4000;
+    if (all) return this.all().some((other) => overlaps(other, box));
+    for (let x = left; x <= right; x++) {
+      const column = this.cells.get(x);
+      if (!column) continue;
+      for (let y = top; y <= bottom; y++) {
+        if (column.get(y)?.some((other) => overlaps(other, box))) return true;
+      }
+    }
+    return this.large.some((other) => overlaps(other, box));
+  }
+
+  private all(): Rect[] {
+    const columns = [...this.cells.values()].flatMap((column) => [...column.values()]);
+    return [...columns.flat(), ...this.large];
+  }
+}
+
+function cellsOf({ x, y, width, height }: Rect): Area {
+  return {
+    left: Math.floor(x / NOTE_WIDTH),
+    top: Math.floor(y / NOTE_HEIGHT),
+    right: Math.floor((x + width) / NOTE_WIDTH),
+    bottom: Math.floor((y + height) / NOTE_HEIGHT),
+  };
+}
+
 /** The free place for `size` that is closest to `wanted`. */
 export function findFreeSpot(
   size: { width: number; height: number },
   wanted: Point,
-  taken: Rect[],
+  taken: Rect[] | Boxes,
 ): Point {
-  const isFree = ({ x, y }: Point) => {
-    const box = padded({ x, y, width: size.width, height: size.height }, GAP / 2);
-    return !taken.some((rect) => overlaps(rect, box));
-  };
+  const boxes = taken instanceof Boxes ? taken : new Boxes(taken);
+  const isFree = ({ x, y }: Point) =>
+    !boxes.meet(padded({ x, y, width: size.width, height: size.height }, GAP / 2));
   return nearestPlace(wanted, 200, isFree) ?? wanted;
 }

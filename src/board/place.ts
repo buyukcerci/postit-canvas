@@ -1,4 +1,5 @@
 import {
+  Boxes,
   findFreeSpot,
   GAP,
   nearestPlace,
@@ -10,9 +11,11 @@ import {
   union,
 } from "./geometry";
 import {
+  addMember,
   findRoom,
   framed,
   groupFrames,
+  isClear,
   moveGroup,
   shiftToRoom,
   spaceAround,
@@ -101,14 +104,16 @@ function stepsApart(boxes: Rect[]): Point[] {
   const size = (index: number) => boxes[index]!.width * boxes[index]!.height;
   const order = boxes.map((_, index) => index).sort((a, b) => size(b) - size(a));
   const places = [...boxes];
-  order.forEach((index, position) => {
+  const settled = new Boxes();
+  for (const index of order) {
     const box = boxes[index]!;
-    const covers = (other: number) => overlaps(places[other]!, box);
-    if (!order.slice(0, position).some(covers)) return;
-    const place = findFreeSpot(box, box, places.filter((_, other) => other !== index));
-    places[index] = { ...box, ...place };
-    steps[index] = { x: place.x - box.x, y: place.y - box.y };
-  });
+    if (settled.meet(box)) {
+      const place = findFreeSpot(box, box, places.filter((_, other) => other !== index));
+      places[index] = { ...box, ...place };
+      steps[index] = { x: place.x - box.x, y: place.y - box.y };
+    }
+    settled.add(places[index]!);
+  }
   return steps;
 }
 
@@ -177,21 +182,20 @@ function join(board: Board, unit: Unit): Board {
   return joinOneByOne(board, unit) ?? joinAndMove(board, unit);
 }
 
+/** Each note goes as close as possible to where it was. This has to be fast for hundreds of them. */
 function joinOneByOne(board: Board, unit: Unit): Board | undefined {
-  const size = { width: NOTE_WIDTH, height: NOTE_HEIGHT };
-  let next = board;
-  for (const note of unit.notes) {
-    const single = { notes: [note], shift: unit.shift };
-    let shift = findShift(next, [single], unit.shift!);
-    if (!shift) {
-      const wanted = { x: note.x + unit.shift!.x, y: note.y + unit.shift!.y };
-      const place = findRoom(spaceAround(next, note.groupId!), size, wanted);
-      if (!place) return undefined;
-      shift = { x: place.x - note.x, y: place.y - note.y };
-    }
-    next = withNotes(next, [single], shift);
+  const space = spaceAround(board, unit.notes[0]!.groupId!);
+  const placed: Note[] = [];
+  for (const note of moved(unit.notes, unit.shift!)) {
+    const isFree = (at: Point) =>
+      isClear(space, padded(noteRect(at), at.x === note.x && at.y === note.y ? 0 : GAP / 2));
+    const size = { width: NOTE_WIDTH, height: NOTE_HEIGHT };
+    const place = nearestPlace(note, RINGS, isFree) ?? findRoom(space, size, note);
+    if (!place) return undefined;
+    addMember(space, place);
+    placed.push({ ...note, ...place });
   }
-  return next;
+  return { ...board, notes: { ...board.notes, ...byId(placed) } };
 }
 
 /** The group is closed in, so it moves as a whole to where it has room for all of its notes. */
@@ -199,13 +203,13 @@ function joinAndMove(board: Board, unit: Unit): Board {
   const groupId = unit.notes[0]!.groupId!;
   const { members, others } = spaceAround(board, groupId);
   const rects = unit.notes.map(noteRect);
+  const covered = new Boxes(members);
   const shift =
     nearestPlace(unit.shift!, RINGS, ({ x, y }) => {
       const space = x === unit.shift!.x && y === unit.shift!.y ? 0 : GAP / 2;
-      return !rects.some((rect) => {
-        const at = padded({ ...rect, x: rect.x + x, y: rect.y + y }, space);
-        return members.some((member) => overlaps(member, at));
-      });
+      return !rects.some((rect) =>
+        covered.meet(padded({ ...rect, x: rect.x + x, y: rect.y + y }, space)),
+      );
     }) ?? shiftBeside(members.reduce(union), rects.reduce(union));
   const joined = withNotes(board, [unit], shift);
   return moveGroup(joined, groupId, shiftToRoom(groupFrames(joined).get(groupId)!, others));

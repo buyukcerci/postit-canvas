@@ -42,7 +42,9 @@ function expectTidy(before: Board, { board, added }: Merge): void {
   for (const id of added) {
     const note = board.notes[id]!;
     for (const other of Object.values(board.notes)) {
-      if (other.id !== id) expect(overlaps(noteRect(note), noteRect(other)), `${id} on ${other.id}`).toBe(false);
+      // Not with expect, which is slow for every two of 1,000 notes.
+      const covers = other.id !== id && overlaps(noteRect(note), noteRect(other));
+      if (covers) throw new Error(`${id} lies on ${other.id}`);
     }
     for (const [group, frame] of frames) {
       // Two groups that reached into each other before may still do so.
@@ -183,6 +185,33 @@ describe("groups", () => {
     expect(merge.board.notes["c"]).toMatchObject({ x: 7000, y: 7300, groupId: "g" });
     expect(merge.board.groups).toEqual({ g: { id: "g", name: "Renamed", collapsed: false } });
   });
+
+  test.each([100, 500, 1000])("%i changed notes come into one group in less than a second", (count) => {
+    // A block of notes in the group at a corner of 1,000 notes, with others right beside and below it.
+    const WIDTH = 25;
+    const places: Place[] = Array.from({ length: 1000 }, (_, index) => {
+      if (index < count) return [`n${index}`, (index % WIDTH) * 264, Math.floor(index / WIDTH) * 224, "g"];
+      const [column, row] = [(index - count) % 40, Math.floor((index - count) / 40)];
+      const isBeside = column >= WIDTH || row * WIDTH >= count;
+      const y = row * 224 + (isBeside ? 0 : Math.ceil(count / WIDTH) * 224 + 60);
+      return [`n${index}`, column * 264 + (isBeside ? WIDTH * 264 + 60 : 0), y];
+    });
+    const here = boardOf(places);
+    const notes = Object.values(here.notes).map((note) => (note.groupId ? { ...note, body: "x" } : note));
+    const file = { ...here, notes: Object.fromEntries(notes.map((note) => [note.id, note])) };
+    // The best of three, because other programs may need the computer at the same time.
+    const times = [1, 2, 3].map(() => {
+      const start = performance.now();
+      add(here, file);
+      return performance.now() - start;
+    });
+    expect(Math.min(...times)).toBeLessThan(1000);
+    const merge = add(here, file);
+    expect(merge).toMatchObject({ present: 1000 - count });
+    expect(merge.added).toHaveLength(count);
+    expectTidy(here, merge);
+    expect(add(merge.board, file).board).toBe(merge.board);
+  }, 20_000);
 
   test("a group that is not here comes with its notes, but not without any", () => {
     const file = boardOf([["a", 0, 0, "g"], ["b", 300, 0, "g"], ["c", 0, 600, "h"]]);

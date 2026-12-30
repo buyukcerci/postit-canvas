@@ -1,14 +1,17 @@
 import {
+  Boxes,
   centerOf,
   closestOutside,
   contains,
   findFreeSpot,
   GAP,
+  includes,
   NOTE_HEIGHT,
   NOTE_WIDTH,
   noteRect,
   overlaps,
   union,
+  type Area,
 } from "./geometry";
 import { tagKey } from "./text";
 import type { Arrow, Board, Group, Note, Point, Rect } from "./types";
@@ -214,15 +217,16 @@ export interface Space {
   frame: Rect;
   members: Rect[];
   others: Rect[];
+  /** The members and the others. */
+  taken: Boxes;
 }
 
 export function spaceAround(board: Board, groupId: string): Space {
-  const members = notesOf(board, groupId);
-  return {
-    frame: groupFrames(board).get(groupId)!,
-    members: members.map(noteRect),
-    others: takenRects(withoutNotes(board, members.map((note) => note.id))),
-  };
+  const notes = notesOf(board, groupId);
+  const members = notes.map(noteRect);
+  const others = takenRects(withoutNotes(board, notes.map((note) => note.id)));
+  const frame = groupFrames(board).get(groupId)!;
+  return { frame, members, others, taken: new Boxes([...members, ...others]) };
 }
 
 /** What reaches into the frame already is no reason against a larger one. */
@@ -254,20 +258,24 @@ function placeTogether(space: Space, count: number, columns: number): Point[] | 
 
 function placeOneByOne(space: Space, count: number): Point[] | undefined {
   const size = { width: NOTE_WIDTH, height: NOTE_HEIGHT };
+  const { frame, members, others } = space;
+  const filling = { frame, members: [...members], others, taken: new Boxes([...members, ...others]) };
   const places: Point[] = [];
-  let next = space;
   while (places.length < count) {
-    const place = placeBeside(next, size);
+    const place = placeBeside(filling, size);
     if (!place) return undefined;
     places.push(place);
-    next = withMember(next, place);
+    addMember(filling, place);
   }
   return places;
 }
 
-export function withMember({ frame, members, others }: Space, place: Point): Space {
+/** Takes a note into the group, so that the next one finds another place. */
+export function addMember(space: Space, place: Point): void {
   const rect = noteRect(place);
-  return { frame: union(frame, framed(rect)), members: [...members, rect], others };
+  space.frame = union(space.frame, framed(rect));
+  space.members.push(rect);
+  space.taken.add(rect);
 }
 
 /**
@@ -279,21 +287,16 @@ function placeBeside(space: Space, size: Size): Point | undefined {
   return sides.find((at) => isClear(space, { ...at, ...size })) ?? findRoom(space, size, sides[0]!);
 }
 
-/** Whether something new in the group covers nothing else, and its frame reaches nothing else. */
-function isClear({ frame, others }: Space, added: Rect): boolean {
-  return (
-    !others.some((rect) => overlaps(rect, added)) &&
-    !reachesMore(frame, union(frame, framed(added)), others)
-  );
+/** Whether something new in the group covers nothing, and its frame reaches nothing else. */
+export function isClear({ frame, others, taken }: Space, added: Rect): boolean {
+  return !taken.meet(added) && !reachesMore(frame, union(frame, framed(added)), others);
 }
 
 /** A place in the group near `wanted` where something new fits, or nothing when the group is closed in. */
 export function findRoom(space: Space, size: Size, wanted: Point): Point | undefined {
-  const closest = closestRoom(space, size, wanted);
-  if (!closest) return undefined;
   // Half a note apart looks tidier than close along the edge of something.
-  const spot = findFreeSpot(size, wanted, [...space.others, ...space.members]);
-  return isClear(space, { ...spot, ...size }) ? spot : closest;
+  const spot = findFreeSpot(size, wanted, space.taken);
+  return isClear(space, { ...spot, ...size }) ? spot : closestRoom(space, size, wanted);
 }
 
 function closestRoom(
@@ -323,7 +326,12 @@ function closestRoom(
         bottom: isAbove ? rect.y + rect.height + FRAME_HEADER : Infinity,
       };
     });
-  return closestOutside(wanted, [...covering, ...reaching]);
+  // Most of these areas lie in others, for example everything that is behind the first row of notes.
+  let outer: Area[] = [];
+  for (const area of reaching) if (!outer.some((other) => includes(other, area))) outer.push(area);
+  outer = outer.filter((area, index) => !outer.some((other, i) => i > index && includes(other, area)));
+  const inner = covering.filter((area) => !outer.some((other) => includes(other, area)));
+  return closestOutside(wanted, [...inner, ...outer]);
 }
 
 /** The shortest way for a frame to a place where nothing else is in it. In whole numbers, like all moves. */
