@@ -86,7 +86,9 @@ export interface AsideStep {
   /** The way back from where it is now. */
   back: Point;
   /** What it overlapped there already. That is no reason not to go back. */
-  over: string[];
+  over: readonly string[];
+  /** The collapsed groups among these and itself. That their small cards overlapped says nothing about the frames. */
+  small: readonly string[];
 }
 
 /**

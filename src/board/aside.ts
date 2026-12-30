@@ -1,6 +1,6 @@
 import { cardsById, itemOf, shiftCards } from "./cards";
 import { overlaps, union } from "./geometry";
-import { changeGroup, COLLAPSED_SIZE, groupBox, groupFrames, moveGroup, shiftToRoom } from "./groups";
+import { changeGroup, COLLAPSED_SIZE, groupBox, groupFrames, moveDeleted, moveGroup, shiftToRoom } from "./groups";
 import type { Aside, AsideStep, Board, KnownPlaces, Point, Rect } from "./types";
 
 /*
@@ -46,8 +46,9 @@ export function openGroup(board: Board, id: string): Board {
     const known = board.aside?.moved[other];
     const { x, y } = ways.get(other)!;
     const earlier = known && isInPlace(board, other, known.places) ? known.steps : [];
-    const over = [...before].filter(([key, box]) => key !== other && overlaps(box, before.get(other)!));
-    const step = { groupId: id, back: { x: 0, y: 0 }, over: over.map(([key]) => key) };
+    const over = [...before.keys()].filter((key) => key !== other && overlaps(before.get(key)!, before.get(other)!));
+    const small = [other, ...over].filter((key) => board.groups[key]?.collapsed);
+    const step = { groupId: id, back: { x: 0, y: 0 }, over, small };
     const all = [...earlier, step];
     steps.set(
       other,
@@ -80,19 +81,26 @@ export function closeGroup(board: Board, id: string): Board {
   // taken tries a later one or stays, and may then be in the way of others.
   const tries = new Map([...wishes.keys()].map((other) => [other, 0]));
   const wish = (other: string) => wishes.get(other)?.[tries.get(other)!];
-  const boxAt = (other: string, step: AsideStep) => {
+  const boxAt = (other: string, back: Point) => {
     const box = boxes.get(other)!;
-    return { ...box, x: box.x + step.back.x, y: box.y + step.back.y };
+    return { ...box, x: box.x + back.x, y: box.y + back.y };
   };
   const target = (other: string) => {
     const index = wish(other);
-    return index === undefined ? boxes.get(other)! : boxAt(other, steps.get(other)![index]!);
+    return index === undefined ? boxes.get(other)! : boxAt(other, steps.get(other)![index]!.back);
   };
   const targets = new Map([...boxes.keys()].map((other) => [other, target(other)]));
-  const blocking = (other: string, step: AsideStep, box = boxAt(other, step)) => {
-    return [...targets].flatMap(([key, taken]) =>
-      key !== other && overlaps(box, taken) && !step.over.includes(key) ? [key] : [],
-    );
+  const isOpen = (key: string) => next.groups[key]?.collapsed === false;
+  /** What is in the way of going back, or would be if it was collapsed itself. */
+  const blocking = (other: string, { over, small, back }: AsideStep, isSmall = false) => {
+    const box = boxAt(other, back);
+    if (isSmall) Object.assign(box, COLLAPSED_SIZE);
+    // A frame covers more than the small card did.
+    const hasGrown = (key: string) => small.includes(key) && isOpen(key) && !(isSmall && key === other);
+    return [...targets].flatMap(([key, taken]) => {
+      if (key === other || !overlaps(box, taken)) return [];
+      return over.includes(key) && !hasGrown(key) && !hasGrown(other) ? [] : [key];
+    });
   };
   for (let isSettled = false; !isSettled; ) {
     isSettled = true;
@@ -132,10 +140,9 @@ export function closeGroup(board: Board, id: string): Board {
     for (const index of due.filter((index) => index < left.length).reverse()) {
       const step = left[index]!;
       const above = left[index + 1];
-      if (above) left[index + 1] = { ...above, back: step.back, over: step.over };
+      if (above) left[index + 1] = { ...above, back: step.back, over: step.over, small: step.small };
       // An open group may have room there as soon as it is closed itself.
-      const smallest = next.groups[other] ? { ...boxAt(other, step), ...COLLAPSED_SIZE } : undefined;
-      const waits = !above && !isLast && blocking(other, step, smallest).every(isForNow);
+      const waits = !above && !isLast && blocking(other, step, Boolean(next.groups[other])).every(isForNow);
       left.splice(index, 1, ...(waits ? [{ ...step, groupId: null }] : []));
     }
     steps.set(
@@ -162,9 +169,8 @@ function movedBy(
 ): Board {
   let next = board;
   const cards = [...ways].filter(([id]) => !board.groups[id]);
-  if (cards.length > 0) next = shiftCards(next, new Map(cards));
+  if (cards.length > 0) next = moveDeleted(shiftCards(next, new Map(cards)), new Map(cards));
   for (const [id, way] of ways) if (board.groups[id]) next = moveGroup(next, id, way);
-  if (ways.size > 0) next = moveDeleted(next, ways);
 
   const places = placesIn(next);
   const moved: Record<string, Aside["moved"][string]> = {};
@@ -177,27 +183,6 @@ function movedBy(
     else delete moved[id];
   }
   return { ...next, aside: { moved, opened: Object.fromEntries(opened.map((id) => [id, places.get(id)!])) } };
-}
-
-/** Takes along what was deleted from the groups and notes that move, for the time when it is restored. */
-function moveDeleted(board: Board, ways: ReadonlyMap<string, Point>): Board {
-  const shifted = <T extends Point>(item: T, way: Point): T => ({ ...item, x: item.x + way.x, y: item.y + way.y });
-  const deleted = { ...board.deleted };
-  for (const [id, entry] of Object.entries(deleted)) {
-    const way = ways.get(entry.note.groupId ?? "");
-    if (way) deleted[id] = { ...entry, note: shifted(entry.note, way) };
-  }
-  const deletedPhotos = { ...board.deletedPhotos };
-  for (const [id, entry] of Object.entries(deletedPhotos)) {
-    const { noteId, groupId } = entry.photo;
-    const note = noteId ? (board.notes[noteId] ?? board.deleted[noteId]?.note) : undefined;
-    const way = ways.get(note?.groupId ?? groupId ?? noteId ?? id);
-    if (!way) continue;
-    // On a note its place is given from the note.
-    const photo = noteId ? entry.photo : shifted(entry.photo, way);
-    deletedPhotos[id] = { ...entry, photo, place: shifted(entry.place, way) };
-  }
-  return { ...board, deleted, deletedPhotos };
 }
 
 /** What can be seen of everything that would move as one. */

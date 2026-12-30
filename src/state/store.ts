@@ -38,6 +38,7 @@ import {
   groupFrames,
   groupName,
   hiddenIn,
+  moveDeleted,
   photosOf,
   removeFromGroup,
   takenRects,
@@ -410,12 +411,34 @@ export function tick(id: string, box: number): void {
   );
 }
 
-/** Moves notes and photos with the arrow keys. */
-export function nudge(positions: ReadonlyMap<string, Point>): void {
+const noGroups: ReadonlySet<string> = new Set();
+
+/** Moves notes and photos with the arrow keys. `groups` are the ones that move as a whole. */
+export function nudge(
+  positions: ReadonlyMap<string, Point>,
+  groups: ReadonlySet<string> = noGroups,
+): void {
   commit({ action: "move", joinAs: "arrow keys" }, (board) => {
-    const next = moveItems(board, positions);
+    const next = moveWithDeleted(board, positions, groups);
     return next === board ? board : loosen(next, positions.keys());
   });
+}
+
+/** Puts things at places. What was deleted from the groups among them comes along. */
+function moveWithDeleted(
+  board: Board,
+  positions: ReadonlyMap<string, Point>,
+  groups: ReadonlySet<string>,
+): Board {
+  const next = moveItems(board, positions);
+  if (next === board || groups.size === 0) return next;
+  const ways = new Map<string, Point>();
+  for (const { id, groupId } of cardsOf(board)) {
+    if (!groupId || !groups.has(groupId) || ways.has(groupId)) continue;
+    const [from, to] = [itemOf(board, id)!, itemOf(next, id)!];
+    ways.set(groupId, { x: to.x - from.x, y: to.y - from.y });
+  }
+  return moveDeleted(next, ways);
 }
 
 /**
@@ -431,7 +454,7 @@ export function drop(
   const before = get().board;
   const under = findNotesUnder(before, positions, groups);
   const changed = commit({ action: "move" }, (board) => {
-    let next = moveItems(board, positions);
+    let next = moveWithDeleted(board, positions, groups);
     for (const id of positions.keys()) {
       if (goesAlong(board, id, positions, groups)) continue;
       next = stick(next, id, under.get(id) ?? null);
@@ -457,8 +480,6 @@ export function drop(
   if (joined.length > 0) texts.push(`Added to ${[...new Set(joined.map(groupName))].join(", ")}`);
   if (texts.length > 0) set({ toast: { text: texts.join(". "), canUndo: true } });
 }
-
-const noGroups: ReadonlySet<string> = new Set();
 
 /**
  * Whether this is a photo whose note or group is on the move as well. Then it stays with it,

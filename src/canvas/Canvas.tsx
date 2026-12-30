@@ -165,7 +165,7 @@ export function Canvas() {
     } else {
       // Without a drag before it, this is a move with the arrow keys.
       if (isDragging.current) drop(drag.positions, drag.groups);
-      else nudge(drag.positions);
+      else nudge(drag.positions, drag.groups);
       isDragging.current = false;
       setDrag(noDrag);
     }

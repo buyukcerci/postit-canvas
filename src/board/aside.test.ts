@@ -1,7 +1,9 @@
 import { beforeEach, expect, test } from "vitest";
 import {
+  addSelectionToGroup,
   drop,
   groupTag,
+  nudge,
   redo,
   restore,
   reveal,
@@ -170,8 +172,8 @@ function randomFrom(seed: number) {
   };
 }
 
-/** Ten notes and four collapsed groups, of which one has photos. Nothing that can be seen overlaps. */
-function randomBoard(random: (below: number) => number): Board {
+/** Ten notes and four collapsed groups, of which one has photos. What can be seen overlaps only when it may. */
+function randomBoard(random: (below: number) => number, mayOverlap = () => false): Board {
   let start = emptyBoard;
   for (let tries = 0, count = 0; tries < 200 && count < 14; tries++) {
     const [x, y] = [random(1500), random(1100)];
@@ -185,7 +187,7 @@ function randomBoard(random: (below: number) => number): Board {
     }
     // It may well lie on hidden notes.
     const box = boxes(next).get(id ?? `n${count}`)!;
-    if ([...boxes(start).values()].some((other) => overlaps(other, box))) continue;
+    if ([...boxes(start).values()].some((other) => overlaps(other, box)) && !mayOverlap()) continue;
     start = next;
     count++;
   }
@@ -225,6 +227,36 @@ test("whatever is opened and closed, in the end everything is where it was", () 
     expect(now.aside!.moved).toEqual({});
   }
   expect(pushes).toBeGreaterThan(150);
+});
+
+test("nothing goes back under an open group, also when it lay on the edge of its small card", () => {
+  const random = randomFrom(5);
+  let waited = 0;
+  for (let round = 0; round < 150; round++) {
+    const start = randomBoard(random, () => random(2) === 0);
+    const ids = Object.keys(start.groups);
+    let now = start;
+    const open = new Set<string>();
+    for (let step = 0; step < 14 || open.size > 0; step++) {
+      const id = step < 14 ? ids[random(ids.length)]! : [...open][random(open.size)]!;
+      if (open.delete(id)) now = closeGroup(now, id);
+      else {
+        open.add(id);
+        now = openGroup(now, id);
+      }
+      const seen = boxes(now);
+      for (const group of open) {
+        for (const [other, box] of seen) {
+          expect(other !== group && overlaps(box, seen.get(group)!), `round ${round}: ${other} in ${group}`).toBe(false);
+        }
+      }
+      const steps = Object.values(now.aside!.moved).flatMap((moved) => moved.steps);
+      if (steps.some(({ groupId }) => groupId === null)) waited++;
+    }
+    // With all groups closed nothing waits any more.
+    expect(now.aside!.moved).toEqual({});
+  }
+  expect(waited).toBeGreaterThan(20);
 });
 
 /** The square and an open group of three notes in a row, which moves 264 to the right for it. */
@@ -282,6 +314,73 @@ test("deleting and restoring around it survives undo and redo", () => {
   expect(placesIn(now())).toEqual(placesIn(board));
 });
 
+/** An open row, a note with a photo on it in it, a photo in it, and a second group. */
+function withThings(): Board {
+  let next = inGroup(withPhoto(withRow(), "p", 564, 330), "p", "h");
+  next = stick(withPhoto(next, "on", 580, 120), "on", "h1");
+  return withGroup(next, "k", [[3000, 0], [3264, 0]]);
+}
+const shifted = (from: Board, ids: string[], x: number, y: number) =>
+  Object.fromEntries(ids.map((id) => [id, { x: at(from, id)[0] + x, y: at(from, id)[1] + y }]));
+
+test.each<[string, (from: Board) => void]>([
+  ["the mouse", (from) => drop(new Map(Object.entries(shifted(from, ["h0", "h2", "k0"], 40, 700))), new Set(["h", "k"]))],
+  ["the arrow keys", (from) => nudge(new Map(Object.entries(shifted(from, ["h0", "h2", "k0"], 40, 700))), new Set(["h", "k"]))],
+])("what was deleted from groups comes along when they are moved with %s", (_, move) => {
+  const all = withThings();
+  // Without the note the photo needs a place of its own, and with it only the way from its corner.
+  const gone = ["h1", "p", "k1"];
+  useApp.setState({ board: deleteItems(all, gone, Date.now()) });
+  move(all);
+  const moved = now();
+  const back = gone.reduce(restoreItem, moved);
+  const stays = Object.fromEntries(["g0", "g1", "g2", "g3"].map((id) => [id, at(all, id)]));
+  const expected = Object.entries(placesIn(all)).map(([id, [x, y]]) => [id, id in stays || id === "on" ? [x, y] : [x! + 40, y! + 700]]);
+  expect(placesIn(back)).toEqual(Object.fromEntries(expected));
+  const { h1: _h1, ...deleted } = moved.deleted;
+  expect(at(restoreItem({ ...moved, deleted }, "on"), "on")).toEqual([580 + 40, 120 + 700]);
+
+  undo();
+  expect(placesIn(gone.reduce(restoreItem, now()))).toEqual(placesIn(all));
+  redo();
+  expect(placesIn(gone.reduce(restoreItem, now()))).toEqual(placesIn(back));
+});
+
+test("what was deleted from a group comes along when it moves to have room for more", () => {
+  let start = emptyBoard;
+  for (let x = -4; x <= 4; x++) {
+    for (let y = -4; y <= 4; y++) if (x || y) start = withNotes(start, { [`${x},${y}`]: [x * 290, y * 270] });
+  }
+  start = withNotes(start, { far: [9000, 0] });
+  start = changeGroup(withGroup(start, "g", [[0, 0], [290, 0]]), "g", { collapsed: false });
+  useApp.setState({ board: deleteItems(start, ["g1"], Date.now()) });
+  select(["far"]);
+  addSelectionToGroup("g");
+  const [x, y] = at(now(), "g0");
+  expect([x, y]).not.toEqual([0, 0]);
+  expect(at(restoreItem(now(), "g1"), "g1")).toEqual([x + 290, y]);
+  undo();
+  expect(at(restoreItem(now(), "g1"), "g1")).toEqual([290, 0]);
+});
+
+test("a note waits while the frame of a group that was a small card lies on its old place", () => {
+  board = withGroup(withNotes(board, { a: [400, 0] }), "k", [[618, 140], [618, 364]]);
+  expect(groupFrames(board).get("k")).toMatchObject({ x: 600, y: 100 });
+  const first = openGroup(board, "g");
+  expect(at(first, "a")).not.toEqual([400, 0]);
+  const both = openGroup(first, "k");
+  const aside = at(both, "a");
+  const waiting = closeGroup(both, "g");
+  expect(at(waiting, "a")).toEqual(aside);
+  expect(placesIn(closeGroup(waiting, "k"))).toEqual(placesIn(board));
+  // With the group collapsed, it goes back at once, on the edge of the card.
+  expect(placesIn(closeGroup(closeGroup(both, "k"), "g"))).toEqual(placesIn(board));
+
+  // When the group was open already, that is no reason to wait.
+  const open = changeGroup(board, "k", { collapsed: false });
+  expect(placesIn(closeGroup(openGroup(open, "g"), "g"))).toEqual(placesIn(open));
+});
+
 test("a group goes back whatever has changed in it, but not when the user has dragged it", () => {
   board = withRow();
   const open = openGroup(board, "g");
@@ -313,9 +412,9 @@ test("a group that was changed while it is open still lets others wait for their
   }
 });
 
-test("also when notes and photos in the groups are deleted, restored and added in between", () => {
+test("also when groups are dragged and things in them are deleted, restored and added in between", () => {
   const random = randomFrom(11);
-  const count = { deleted: 0, restored: 0, added: 0, stayed: 0, back: 0 };
+  const count = { deleted: 0, restored: 0, added: 0, dragged: 0, stayed: 0, back: 0 };
   for (let round = 0; round < 100; round++) {
     const start = randomBoard(random);
     const ids = Object.keys(start.groups);
@@ -339,7 +438,7 @@ test("also when notes and photos in the groups are deleted, restored and added i
     const fresh = new Set<string>();
     for (let step = 0; step < 24 || open.size > 0; step++) {
       const id = step < 24 ? ids[random(ids.length)]! : [...open][random(open.size)]!;
-      const what = step < 24 ? random(6) : 0;
+      const what = step < 24 ? random(7) : 0;
       const items = [...Object.values(now.notes), ...Object.values(now.photos)].filter((item) => item.groupId === id);
       const photosGone = Object.values(now.deletedPhotos).filter((entry) => !entry.withNote);
       const gone = [...Object.keys(now.deleted), ...photosGone.map(({ photo }) => photo.id)];
@@ -368,7 +467,14 @@ test("also when notes and photos in the groups are deleted, restored and added i
         now = add(now, beside);
         still = add(still, old);
         count.added++;
-      } else if (what === 0 || what > 3) {
+      } else if (what === 4 && items.length > 0) {
+        // From then on it belongs there. What is deleted from it has to come along.
+        const way = { x: random(1200) - 600, y: random(1200) - 600 };
+        const { x, y } = wayOf(id);
+        now = moveGroup(now, id, way);
+        still = moveGroup(still, id, { x: x + way.x, y: y + way.y });
+        count.dragged++;
+      } else if (what === 0 || what > 4) {
         const before = now;
         if (open.delete(id)) now = closeGroup(now, id);
         else {
@@ -407,6 +513,7 @@ test("also when notes and photos in the groups are deleted, restored and added i
   expect(count.deleted).toBeGreaterThan(100);
   expect(count.restored).toBeGreaterThan(100);
   expect(count.added).toBeGreaterThan(100);
+  expect(count.dragged).toBeGreaterThan(100);
   expect(count.back).toBeGreaterThan(20 * count.stayed);
 });
 

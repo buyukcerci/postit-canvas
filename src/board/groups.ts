@@ -358,9 +358,35 @@ export function shiftToRoom(frame: Rect, others: Rect[]): Point {
   return closestOutside({ x: 0, y: 0 }, areas)!;
 }
 
+/** Moves a group with everything in it, also what was deleted from it. */
 export function moveGroup(board: Board, groupId: string, shift: Point): Board {
   const members = cardsOf(board).filter((card) => card.groupId === groupId);
-  return shiftCards(board, new Map(members.map(({ id }) => [id, shift])));
+  const next = shiftCards(board, new Map(members.map(({ id }) => [id, shift])));
+  return moveDeleted(next, new Map([[groupId, shift]]));
+}
+
+/**
+ * Takes along what was deleted from the groups and notes that move, for the time when it is
+ * restored. The ways are given by the ids of the groups and of notes and photos in none.
+ */
+export function moveDeleted(board: Board, ways: ReadonlyMap<string, Point>): Board {
+  const shifted = <T extends Point>(item: T, way: Point): T => ({ ...item, x: item.x + way.x, y: item.y + way.y });
+  const deleted = { ...board.deleted };
+  for (const [id, entry] of Object.entries(deleted)) {
+    const way = ways.get(entry.note.groupId ?? "");
+    if (way) deleted[id] = { ...entry, note: shifted(entry.note, way) };
+  }
+  const deletedPhotos = { ...board.deletedPhotos };
+  for (const [id, entry] of Object.entries(deletedPhotos)) {
+    const { noteId, groupId } = entry.photo;
+    const note = noteId ? (board.notes[noteId] ?? board.deleted[noteId]?.note) : undefined;
+    const way = ways.get(note?.groupId ?? groupId ?? noteId ?? id);
+    if (!way) continue;
+    // On a note its place is given from the note.
+    const photo = noteId ? entry.photo : shifted(entry.photo, way);
+    deletedPhotos[id] = { ...entry, photo, place: shifted(entry.place, way) };
+  }
+  return { ...board, deleted, deletedPhotos };
 }
 
 function withPlaces(board: Board, ids: string[], places: Point[]): Board {
