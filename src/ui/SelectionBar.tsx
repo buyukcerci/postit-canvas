@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
-import { groupName } from "../board/groups";
+import { groupName, notesOf } from "../board/groups";
 import { describeArrow } from "../canvas/edges";
 import type { Group } from "../board/types";
 import {
   addSelectionToGroup,
   connectNotes,
+  countNotes,
   deleteSelection,
   groupSelection,
   removeSelectionFromGroup,
@@ -17,6 +18,7 @@ import {
   toggleDirected,
   useApp,
 } from "../state/store";
+import { Picker } from "./Picker";
 
 /** What can be done with the selection, shown only while something is selected. */
 export function SelectionBar() {
@@ -76,21 +78,16 @@ function NoteActions({ ids, groupCount }: { ids: string[]; groupCount: number })
         Group
       </button>
       {otherGroups.length > 0 && (
-        <select
-          className="button"
-          aria-label="Add to group"
-          value=""
-          onChange={(event) => addSelectionToGroup(event.target.value)}
-        >
-          <option value="" disabled hidden>
-            Add to group…
-          </option>
-          {otherGroups.map((group) => (
-            <option key={group.id} value={group.id}>
-              {groupName(group)}
-            </option>
-          ))}
-        </select>
+        <Picker
+          label="Add to group"
+          hint="Add to group…"
+          options={otherGroups.map((group) => ({
+            value: group.id,
+            name: groupName(group),
+            detail: countNotes(notesOf(board, group.id).length),
+          }))}
+          onChoose={addSelectionToGroup}
+        />
       )}
       {isGrouped && (
         <button

@@ -85,3 +85,15 @@ export const ChecklistIcon = () => (
     <rect x="4.2" y="14.2" width="5.3" height="5.3" rx="1" />
   </Icon>
 );
+
+export const DownIcon = () => (
+  <Icon>
+    <path d="M5 9l7 7 7-7" />
+  </Icon>
+);
+
+export const CheckIcon = () => (
+  <Icon>
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </Icon>
+);

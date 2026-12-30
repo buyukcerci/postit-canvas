@@ -90,9 +90,11 @@ test("the look in the settings can go back to that of the system", async () => {
   const { user, backend } = await start();
   await user.click(screen.getByRole("button", { name: "Settings" }));
   const look = screen.getByRole("combobox", { name: "Look" });
-  await user.selectOptions(look, "Dark");
+  await user.click(look);
+  await user.click(screen.getByRole("option", { name: "Dark" }));
   expect(document.documentElement.dataset.look).toBe("dark");
-  await user.selectOptions(look, "Same as the system");
+  await user.click(look);
+  await user.click(screen.getByRole("option", { name: "Same as the system" }));
   expect(document.documentElement.dataset.look).toBeUndefined();
   expect(backend.settings).toMatchObject({ look: null, closeToTray: true });
 });

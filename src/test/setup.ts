@@ -54,6 +54,10 @@ HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
 HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
   this.open = false;
 };
+// jsdom hides every element with this attribute, also an open one.
+HTMLElement.prototype.showPopover ??= function (this: HTMLElement) {
+  this.removeAttribute("popover");
+};
 
 beforeEach(() => {
   delete document.documentElement.dataset.look;

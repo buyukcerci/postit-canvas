@@ -795,16 +795,126 @@ check("the end of the Windows session ends the hidden app and keeps the notes", 
   await note((await t.open()).page, "Before the shutdown").waitFor();
 });
 
+check("the list of groups fits in a small window, and only it hears the keys", async ({ open, dataDir }) => {
+  const item = (id, x, y, groupId) => {
+    return { id, x, y, title: id, body: "", tags: [], groupId, createdAt: 1, updatedAt: 1 };
+  };
+  const groups = Array.from({ length: 30 }, (_, index) => {
+    const name = index === 3 ? "A very long name ".repeat(20) : `Group ${index + 1}`;
+    return { id: `g${index}`, name, collapsed: true };
+  });
+  const board = {
+    version: 1,
+    notes: [
+      item("Free", 100, 60, null),
+      ...groups.map(({ id }, index) => item(`in ${id}`, index * 300, 2000, id)),
+    ],
+    groups,
+    arrows: [],
+    deleted: [],
+  };
+  writeFileSync(join(dataDir, "board.json"), JSON.stringify(board));
+  const { page } = await open();
+  const button = page.getByRole("combobox", { name: "Add to group" });
+  const list = page.getByRole("listbox", { name: "Add to group" });
+  const active = () => list.locator('[aria-selected="true"]');
+  const isOpen = async (count) => expectCount(page, ".picker-list", count);
+  // Everything of the active entry can be seen and clicked, and nothing goes out of the window.
+  const expectFits = () =>
+    page.waitForFunction(() => {
+      const box = document.querySelector(".picker-list");
+      const { left, right, top, bottom } = box.getBoundingClientRect();
+      const row = box.querySelector('[aria-selected="true"]').getBoundingClientRect();
+      const isOnTop = [row.top + 2, row.bottom - 2].every((y) =>
+        box.contains(document.elementFromPoint(row.right - 4, y)),
+      );
+      const isInside = left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight;
+      return isInside && isOnTop && box.scrollWidth <= box.clientWidth;
+    }, undefined, { timeout: 3000 });
+
+  await note(page, "Free").click();
+  for (const size of [{ width: 1200, height: 800 }, { width: 640, height: 480 }]) {
+    await page.setViewportSize(size);
+    // The list closes when the window changes its size, and the page hears of that a little later.
+    await page.waitForFunction((width) => innerWidth === width, size.width);
+    await page.waitForTimeout(300);
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await isOpen(1);
+    await expectFits();
+    const bar = await page.locator(".selection-bar").boundingBox();
+    const box = await list.boundingBox();
+    assert.ok(box.y + box.height <= bar.y, "the list is above the bar");
+    assert.ok(await list.evaluate((element) => element.scrollHeight > element.clientHeight));
+    for (const [key, name] of [["End", /^Group 30/], ["Home", /^Group 1 /], ["ArrowDown", /^Group 2/]]) {
+      await page.keyboard.press(key);
+      assert.match(await active().innerText().then((text) => text.replace(/\s+/g, " ")), name);
+      await expectFits();
+    }
+    await page.keyboard.press("Delete");
+    await page.keyboard.press("n");
+    await page.keyboard.press("Escape");
+    await isOpen(0);
+    await page.getByText("1 note", { exact: true }).waitFor();
+    assert.ok(await button.evaluate((element) => element === document.activeElement));
+  }
+
+  // A click beside it closes it and does nothing else.
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.waitForTimeout(300);
+  await button.click();
+  await isOpen(1);
+  await page.mouse.click(1100, 500);
+  await isOpen(0);
+  await expectCount(page, ".react-flow__node.selected", 1);
+  await button.click();
+  await page.keyboard.type("group 7");
+  await page.keyboard.press("Enter");
+  await expectCount(page, ".note", 0);
+  await page.getByText("Saved", { exact: true }).waitFor();
+  const saved = JSON.parse(readFileSync(join(dataDir, "board.json"), "utf8"));
+  assert.equal(saved.notes.find(({ id }) => id === "Free").groupId, "g6");
+  assert.equal(saved.notes.length, 31);
+});
+
+check("the list in the settings is not cut off", async ({ open }) => {
+  const { page } = await open();
+  await page.setViewportSize({ width: 640, height: 480 });
+  await page.waitForTimeout(300);
+  await openSettings(page);
+  const look = page.getByRole("combobox", { name: "Look" });
+  await look.click();
+  const options = page.getByRole("option");
+  assert.equal(await options.count(), 3);
+  for (const option of await options.all()) {
+    const isOnTop = await option.evaluate((element) => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      const corners = [[left + 8, top + 2], [right - 8, bottom - 2]];
+      return corners.every(([x, y]) => element.contains(document.elementFromPoint(x, y)));
+    });
+    assert.ok(isOnTop, await option.innerText());
+  }
+  await page.keyboard.press("Escape");
+  await expectCount(page, ".picker-list", 0);
+  assert.ok(await page.locator("#settings").evaluate((dialog) => dialog.open));
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#settings").evaluate((dialog) => !dialog.open));
+});
+
 check("the look can follow the system again", async ({ open }) => {
   const { page } = await open();
   const dark = () => page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches);
   const system = await dark();
   await page.getByRole("button", { name: "Settings" }).click();
   const look = page.getByRole("combobox", { name: "Look" });
-  await look.selectOption(system ? "light" : "dark");
+  const choose = async (name) => {
+    await look.click();
+    await page.getByRole("option", { name }).click();
+  };
+  await choose(system ? "Light" : "Dark");
   await page.waitForTimeout(300);
   assert.equal(await dark(), !system);
-  await look.selectOption("system");
+  await choose("Same as the system");
   await page.waitForTimeout(300);
   assert.equal(await dark(), system);
 });

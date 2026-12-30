@@ -34,7 +34,9 @@ function open(rings: number, zoom: number) {
 
 async function addFarNote() {
   act(() => select(["far"]));
-  await userEvent.setup().selectOptions(screen.getByLabelText("Add to group"), "g");
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("combobox", { name: "Add to group" }));
+  await user.click(screen.getByRole("option", { name: /^Group/ }));
   const frame = groupFrames(useApp.getState().board).get("g")!;
   expect(frame.y).not.toBe(-40);
   return frame;

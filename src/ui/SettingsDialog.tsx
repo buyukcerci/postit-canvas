@@ -2,8 +2,14 @@ import type { Look } from "../look";
 import { useApp } from "../state/store";
 import { changeSettings } from "../storage/session";
 import { chooseImport, exportNotes } from "../storage/transfer";
+import { Picker, type PickerOption } from "./Picker";
 
 const ID = "settings";
+const looks: PickerOption<Look | "system">[] = [
+  { value: "system", name: "Same as the system" },
+  { value: "light", name: "Light" },
+  { value: "dark", name: "Dark" },
+];
 
 export function openSettings(): void {
   useApp.setState({ transferResult: null });
@@ -28,21 +34,15 @@ export function SettingsDialog() {
     >
       <div className="question">
         <h2>Settings</h2>
-        <label className="setting">
+        <div className="setting">
           Look
-          <select
-            className="button"
+          <Picker
+            label="Look"
+            options={looks}
             value={settings.look ?? "system"}
-            onChange={(event) => {
-              const choice = event.target.value;
-              void changeSettings({ look: choice === "system" ? null : (choice as Look) });
-            }}
-          >
-            <option value="system">Same as the system</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </label>
+            onChoose={(choice) => void changeSettings({ look: choice === "system" ? null : choice })}
+          />
+        </div>
         <label className="setting">
           <input
             type="checkbox"
