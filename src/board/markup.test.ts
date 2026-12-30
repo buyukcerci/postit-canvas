@@ -50,6 +50,11 @@ test.each([
   ["**a *b**", "<b>a *b</b>"],
   ["**https://example.com/a_b**", "<b>https://example.com/a_b</b>"],
   ["<b>**a**</b>", "<b><b>a</b></b>"],
+  ["*...merhaba* *… son* *... iki kelime*", "<i>...merhaba</i> <i>… son</i> <i>... iki kelime</i>"],
+  ["*#etiket* (*€5*), *₺ 20*. *# a*", "<i>#etiket</i> (<i>€5</i>), <i>₺ 20</i>. <i># a</i>"],
+  ["***...a*** ***#a*** ***€5***", "<i><b>...a</b></i> <i><b>#a</b></i> <i><b>€5</b></i>"],
+  ["**...a** ~~#a~~ ~~*€5*~~", "<b>...a</b> <s>#a</s> <s><i>€5</i></s>"],
+  ["*\"...son\"* *...**a** b* *...\"a\"*", "<i>\"...son\"</i> <i>...<b>a</b> b</i> <i>...\"a\"</i>"],
 ])("%s is formatted", (body, shown) => {
   expect(read(body)).toEqual([shown]);
 });
@@ -63,6 +68,11 @@ test("headings, lists and checklists are read line by line", () => {
     "•süt|•<i>ekmek</i>|☐al|☑ver|☑<s>git</s>",
     "son",
   ]);
+});
+
+test("a line that separates is no item of the list around it", () => {
+  expect(read("- a\n- - -\n- b")).toEqual(["•a", "- - -\n", "•b"]);
+  expect(read("# - - -\n- [ ] - - -\n- - a")).toEqual(["<h1>- - -", "☐- - -|•- a"]);
 });
 
 test("the place of a box is the character between its brackets", () => {
@@ -106,8 +116,9 @@ test.each([
   "sh*t and f*ck",
   "en*boy*yükseklik", "a*b*c", "*a*b", "a*b*", "ş*ı*ğ 😀*a*b",
   "*.jpg;*.png", "src/*.ts,*.tsx", "(*) and (*)", "(*), (*a)", "\"*\", \"*\"", "*\"*\"", "\"*\" or \"*\"",
+  "*#a*#b", "*€5*€6", "3*€5*2", "2 *€3 * 4", "(*€) and (*#)", "*...*", "*#*", "../*.js;*...", "*..a*",
   "#tag #", "#", "# ", "#### four", " # not at the start", "a # b",
-  "-", "- ", "* ", "-a", "-5", "---", "- - -", "* * *", "-- a", "+ a", "• a",
+  "-", "- ", "* ", "-a", "-5", "---", "- - -", "* * *", "  -  -\t- ", "- - - - -", "* * * *\r", "-- a", "+ a", "• a",
   "[ ] a", "[x] a",
   "<b>a</b> <img src=x onerror=\"alert(1)\"> <a href=\"_x_\">",
   "https://example.com/_a_/*b*?c=~~d~~ www.example.com/_a_",
@@ -131,7 +142,7 @@ test("signs do not reach over a line break", () => {
 test("odd and very long text is read in no time and does not nest without end", () => {
   const depth = (spans: Span[]): number =>
     Math.max(0, ...spans.map((span) => (typeof span === "string" ? 0 : 1 + depth(span.content))));
-  const parts = ["*a ", "**a ", "*a", "a*", "_a ", "~~a ", "*a _b **c ~~d ", "*a b* ", "***a", "*_", "<a", "[", "[](", "www.", "* "];
+  const parts = ["*... ", "*#a", "*a ", "**a ", "*a", "a*", "_a ", "~~a ", "*a _b **c ~~d ", "*a b* ", "***a", "*_", "<a", "[", "[](", "www.", "* "];
   for (const part of parts) {
     const line = part.repeat(20_000);
     const start = performance.now();

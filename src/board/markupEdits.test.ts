@@ -67,7 +67,13 @@ test.each<[string, Format, string, string]>([
   ["and over other signs in a word", "italic", "kitap**‹lar›** al", "*kitap**‹lar›*** al"],
   ["also with underlines", "italic", "_bir ‹iki›_", "_bir_ ‹iki›"],
   ["quotes can be italic", "italic", "‹\"çok\"› iyi", "*‹\"çok\"›* iyi"],
-  ["what cannot start with italic stays outside", "italic", "‹...çok› iyi", "‹...*çok›* iyi"],
+  ["dots at the start are italic too", "italic", "‹...çok› iyi", "*‹...çok›* iyi"],
+  ["and the sign of a tag", "italic", "bir ‹#etiket›", "bir *‹#etiket›*"],
+  ["and that of a currency", "italic", "‹€5› son", "*‹€5›* son"],
+  ["they lose it again", "italic", "*‹...çok›* iyi", "‹...çok› iyi"],
+  ["with bold", "italic", "**‹...çok›**", "***‹...çok›***"],
+  ["and without a selection it ends", "italic", "~~*€5|*~~", "~~*€5*|~~"],
+  ["what cannot start with italic stays outside", "italic", "‹/çok› iyi", "‹/*çok›* iyi"],
   ["a sign at the end stays inside", "italic", "‹Dur!›", "*‹Dur!›*"],
   ["an underline is taken away too", "italic", "_a|b_", "a|b"],
   ["an emoji is a word", "strike", "👍🏽|", "~~👍🏽|~~"],
@@ -96,6 +102,12 @@ test.each<[string, Format, string, string]>([
   ["a list becomes a heading", "heading", "  - a|", "# a|"],
   ["a heading becomes a list", "list", "## a|", "- a|"],
   ["some lines of a list", "list", "‹- a\nb›", "‹- a\n- b›"],
+  ["a line that separates is left alone", "list", "‹a\n- - -\nb›", "- ‹a\n- - -\n- b›"],
+  ["also when the list goes", "list", "‹- a\n* * *\n- b›", "‹a\n* * *\nb›"],
+  ["and by itself", "list", "- - -|", "- - -|"],
+  // The sign after the cursor begins the next italic word, it does not end the bold text.
+  ["before a second italic word bold goes as a whole", "bold", "**a *b* |*c* d**", "a *b* |*c* d"],
+  ["also at the end", "bold", "**bir *iki* |*üç***", "bir *iki* |*üç*"],
 ])("%s", (_, format, before, after) => {
   expect(show(press(field(before), format))).toBe(after);
 });
@@ -124,6 +136,8 @@ test("the formats at the cursor and of a selection are known", () => {
   expect(formatsAt(field("‹**a** **b**\n**c**›"))).toEqual(["bold"]);
   expect(formatsAt(field("‹- a\n- [ ] b›"))).toEqual([]);
   expect(formatsAt(field("2 *| 3"))).toEqual([]);
+  expect(formatsAt(field("- - -|"))).toEqual([]);
+  expect(formatsAt(field("‹- a\n- - -\n- b›"))).toEqual(["list"]);
 });
 
 test.each([
@@ -149,6 +163,19 @@ test.each([
   ["*...|*", "*...*\n|"],
   ["~~*...|*~~", "~~*...*~~\n|"],
   ["*.jpg;|*.png", null],
+  // Before the sign of the next word there is nothing to go past.
+  ["**a *b* |*c* d**", null],
+  ["**a *b*  |*c***", null],
+  ["***b* |*c***", null],
+  ["~~a *b* |*c*~~", null],
+  ["*a **b** |**c***", null],
+  ["- **a *b* |*c***", "- **a *b* \n- |*c***"],
+  ["**a *b* |**", "**a *b*** \n|"],
+  // A line that separates is no item.
+  ["- - -|", null],
+  ["* * *|", null],
+  ["  - - - - |", null],
+  ["- - a|", "- - a\n- |"],
   // An empty item ends the list.
   ["- a\n- |", "- a\n|"],
   ["- a\n- [ ] |\nb", "- a\n|\nb"],
@@ -173,7 +200,7 @@ function typeItalic(text: string): Field {
   return press({ text: typed, start: start + text.length, end: start + text.length }, "italic");
 }
 
-test.each(['"merhaba"', "(bkz. 3)", "“merhaba”", "‘merhaba’", "«merhaba»", '("merhaba")', "🇹🇷 bayrak", "🇹🇷", "'n'"])(
+test.each(['"merhaba"', "(bkz. 3)", "“merhaba”", "‘merhaba’", "«merhaba»", '("merhaba")', "🇹🇷 bayrak", "🇹🇷", "'n'", "#etiket", "€5"])(
   "Ctrl+I, %s and Ctrl+I give italic text, and what follows is normal",
   (text) => {
     const { text: line, start } = typeItalic(text);

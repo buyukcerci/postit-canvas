@@ -1,6 +1,7 @@
 import {
   charAfter,
   charBefore,
+  isDivider,
   isWordChar,
   readLineStart,
   readLiterals,
@@ -190,7 +191,10 @@ function loosePairs(text: string, pairs: Pair[], cursor: number): Pair[] {
  */
 function wayOut({ text, pairs, from: cursor }: Part, mark?: Mark): Edit | null {
   const spaces = cursor - text.slice(0, cursor).trimEnd().length;
-  for (const skipped of spaces > 0 && /[*_~]/.test(text[cursor] ?? "") ? [0, spaces] : [0]) {
+  // In **a *b* |*c*** the next sign begins something. Without the space it would seem to end it.
+  const isBefore = pairs.some((pair) => pair.from <= cursor && cursor < pair.start);
+  const canSkip = spaces > 0 && !isBefore && /[*_~]/.test(text[cursor] ?? "");
+  for (const skipped of canSkip ? [0, spaces] : [0]) {
     const at = cursor - skipped;
     const line = text.slice(0, at) + text.slice(cursor);
     const read = skipped > 0 ? readPairs(line) : pairs;
@@ -475,15 +479,16 @@ function toggleMark(field: Field, mark: Mark): Edit | null {
 
 const LINE_SIGNS: Record<LineFormat, string> = { heading: "# ", list: "- ", check: "- [ ] " };
 
-/** Empty lines between the selected ones stay empty. */
+/** Empty lines between the selected ones stay empty, and lines that separate stay as they are. */
 function formattedLines(field: Field): Line[] {
   const lines = linesOf(field);
-  const written = lines.filter(({ text }) => text.trim());
+  const written = lines.filter(({ text }) => text.trim() && !isDivider(text));
   return written.length > 0 ? written : lines;
 }
 
 function toggleLines(field: Field, format: LineFormat): Edit | null {
-  const lines = formattedLines(field);
+  // With one more sign a line that separates would still be no item.
+  const lines = formattedLines(field).filter(({ text }) => format !== "list" || !isDivider(text));
   const isOn = lines.every(({ start }) => start?.kind === format);
   const changes = lines
     .filter(({ start }) => isOn || start?.kind !== format)

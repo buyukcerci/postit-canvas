@@ -37,6 +37,8 @@ export type LineStart =
 
 const HEADING = /^(#{1,3})[ \t]/;
 const ITEM = /^([ \t]*)([-*])[ \t](?:\[([ xX])\](?:[ \t]|(?=\r?$)))?/;
+/** A line of single signs only separates. The app draws no line for it, but it is no list either. */
+const DIVIDER = /^[ \t]*([-*])(?:[ \t]+\1){2,}\s*$/;
 
 /** The signs at the start of a line that make it a heading or an item. `length` includes the space after them. */
 export function readLineStart(line: string): LineStart | null {
@@ -46,7 +48,7 @@ export function readLineStart(line: string): LineStart | null {
     return { kind: "heading", level, indent: "", length: heading[0].length };
   }
   const item = ITEM.exec(line);
-  if (!item) return null;
+  if (!item || isDivider(line)) return null;
   const [{ length }, indent, sign, box] = item;
   return {
     kind: box === undefined ? "list" : "check",
@@ -56,6 +58,10 @@ export function readLineStart(line: string): LineStart | null {
     box: indent!.length + 3,
     length,
   };
+}
+
+export function isDivider(line: string): boolean {
+  return DIVIDER.test(line);
 }
 
 /** Two signs that belong together: one is at `from` to `start`, the other one at `end` to `to`. */
@@ -105,16 +111,25 @@ interface Opener {
   before: string;
 }
 
-const WORD_START = /[*_~]|[\p{Ps}\p{Pi}"']*[*_~]*[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/uy;
+const WORD_START =
+  /[*_~]|[\p{Ps}\p{Pi}"']*(?:(?:\.{3,}|…|#+|\p{Sc})\s*[\p{Ps}\p{Pi}"']*)?[*_~]*[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/uy;
+/** A word such as #tag or €5. */
+const SYMBOL_START = /[\p{Ps}\p{Pi}"']*[#\p{Sc}]/uy;
 
 /**
  * A single star is a sign only around whole words: no letter or number is right before the
  * first one or right after the second one, and a word starts right after the first one, or
- * a quote or bracket with a word in it. So 5*3*2, en*boy and *.jpg;*.png stay as they are.
+ * a quote or bracket with a word in it. Before the word there may be "...", # or the sign of
+ * a currency. So 5*3*2, en*boy and *.jpg;*.png stay as they are.
  */
 function startsWord(line: string, at: number): boolean {
   WORD_START.lastIndex = at;
   return WORD_START.test(line);
+}
+
+function startsWithSymbol(line: string, at: number): boolean {
+  SYMBOL_START.lastIndex = at;
+  return SYMBOL_START.test(line);
 }
 
 /** How many of the signs in an opening and a closing run belong together. "**" and "*" do not. */
@@ -185,6 +200,8 @@ export function readPairs(line: string): Pair[] {
         // Beside the star may be another one, which is no letter.
         if (size === 1 && isWordChar(after)) break;
         if (!startsWord(line, opener.start)) break;
+        // In *#a*#b the second star belongs to the second word, as in *a*b.
+        if (size === 1 && startsWithSymbol(line, opener.start) && startsWithSymbol(line, to)) break;
       }
       const mark = char === "~" ? "strike" : signs === 2 ? "bold" : "italic";
       if (lastOf[mark] >= opener.start) {
