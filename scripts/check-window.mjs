@@ -60,8 +60,8 @@ async function drag(page, from, to) {
   await page.waitForTimeout(100);
 }
 
-/** Pulls an arrow out of a side of a note, the right one if none is given. */
-async function dragDot(page, title, to, side = "right") {
+/** Where to take hold of the dot on a side of a note. */
+async function dotOf(page, title, side) {
   const dots = note(page, title).locator("..").locator(`.react-flow__handle-${side}`);
   // The real mouse of the computer can take the hover away, so try more than once.
   for (let attempt = 0; attempt < 10 && !(await dots.count()); attempt++) {
@@ -70,7 +70,12 @@ async function dragDot(page, title, to, side = "right") {
     await page.waitForTimeout(50);
   }
   const dot = await dots.boundingBox();
-  await drag(page, { x: dot.x + 5, y: dot.y + 5 }, to);
+  return { x: dot.x + 5, y: dot.y + 5 };
+}
+
+/** Pulls an arrow out of a side of a note, the right one if none is given. */
+async function dragDot(page, title, to, side = "right") {
+  await drag(page, await dotOf(page, title, side), to);
 }
 
 /** Where the only arrow is in the window, from 0 at its start to 1 at its end. */
@@ -168,6 +173,12 @@ check("a note is written with the format buttons, and shows the finished look", 
   const field = await text.boundingBox();
   await page.mouse.click(field.x + 40, field.y + 10);
   await bar.waitFor();
+  // The canvas makes room, but not before a second click has met what the first one met.
+  const before = await box(".note");
+  await page.waitForTimeout(200);
+  await page.mouse.click(field.x + 40, field.y + 10);
+  assert.deepEqual(await box(".note"), before);
+  await page.waitForFunction((y) => document.querySelector(".note").getBoundingClientRect().y < y, before.y);
   const place = await box(".format-bar");
   assert.ok(place.y >= (await box(".note")).y + (await box(".note")).height, "the note is above the bar");
   assert.ok(place.x + place.width <= (await box(".react-flow__controls")).x, "the zoom buttons are free");
@@ -481,6 +492,67 @@ check("an arrow stays at the dots it was drawn between, also after a restart", a
   await expectEnds(page, "top", "right");
 });
 
+check("Esc gives up an arrow while it is pulled, and the selection stays", async ({ open }) => {
+  const { page } = await open();
+  await addNoteAt(page, 450, 250, "From");
+  await addNoteAt(page, 900, 250, "To");
+  await addNoteAt(page, 450, 600, "Selected");
+  const selected = () => page.locator(".react-flow__node.selected").innerText();
+  // Over another note, over the note where it began, and over the empty canvas.
+  for (const [x, y] of [[900, 250], [420, 230], [900, 600]]) {
+    const dot = await dotOf(page, "From", "right");
+    await page.mouse.move(dot.x, dot.y);
+    await page.mouse.down();
+    await page.mouse.move(700, 350, { steps: 5 });
+    await page.mouse.move(x, y, { steps: 5 });
+    await expectCount(page, ".react-flow__connection, .canvas.is-connecting", 2);
+    await page.keyboard.down("Escape");
+    // The key is held for a moment.
+    await page.keyboard.down("Escape");
+    await page.keyboard.up("Escape");
+    await expectCount(page, ".react-flow__connection, .canvas.is-connecting", 0);
+    await page.mouse.move(x + 10, y + 5, { steps: 3 });
+    await page.mouse.up();
+    await expectCount(page, ".react-flow__connection, .arrow-line", 0);
+    assert.match(await selected(), /Selected/);
+  }
+  await dragDot(page, "From", { x: 900, y: 250 });
+  await page.getByText("Arrow from From to To").waitFor();
+  await page.keyboard.press("Escape");
+  await expectCount(page, ".react-flow__edge.selected", 0);
+});
+
+check("an arrow is seen on a photo that covers its end, and the mouse finds the photo", async ({ open }) => {
+  const { page } = await open();
+  await addNoteAt(page, 400, 250, "From");
+  await addNoteAt(page, 950, 350, "To");
+  await dragDot(page, "From", { x: 835, y: 350 });
+  await giveFiles(page, "drop", [{ name: "a.jpg", bytes: await drawPicture(page, {}) }], { x: 850, y: 650 });
+  await page.locator(".photo").waitFor();
+  await expectCount(page, ".photo-arrows", 0);
+  await drag(page, { x: 850, y: 650 }, { x: 850, y: 350 });
+  await page.getByText("Sticks to To").waitFor();
+  await expectCount(page, ".photo-arrows .arrow-head", 1);
+
+  const head = page.locator(".react-flow__edge .arrow-head");
+  const place = await head.boundingBox();
+  const to = await note(page, "To").boundingBox();
+  assert.ok(Math.abs(place.x + place.width + 5 - to.x) < 1, "it ends at the chosen dot");
+  assert.deepEqual(await page.locator(".photo-arrows .arrow-head").boundingBox(), place);
+  const at = { x: place.x + place.width / 2, y: place.y + place.height / 2 };
+  const found = (selector) =>
+    page.evaluate(({ x, y, selector }) => Boolean(document.elementFromPoint(x, y)?.closest(selector)), { ...at, selector });
+  assert.ok(await found(".photo"), "a click there is for the photo");
+  // Only for this question the drawing takes part, to know what is on top.
+  await page.locator(".photo-arrows").evaluate((element) => (element.style.pointerEvents = "all"));
+  assert.ok(await found(".photo-arrows .arrow-head"), "the head is on top");
+  await page.locator(".photo-arrows").evaluate((element) => (element.style.pointerEvents = ""));
+
+  await drag(page, at, { x: at.x, y: at.y + 260 });
+  await expectCount(page, ".photo-arrows", 0);
+  assert.deepEqual(await head.boundingBox(), place);
+});
+
 check("an arrow can be clicked where only the way around its note is in view", async (t) => {
   const item = (id, x, y) => ({
     ...{ id, x, y, title: id, body: "", tags: [], groupId: null, createdAt: 1, updatedAt: 1 },
@@ -774,6 +846,30 @@ check("quitting from the tray saves, and asks in the window when that fails", as
   await note((await t.open()).page, "Typed just now").waitFor();
 });
 
+check("quitting while photos are added finishes them, however long it takes", async (t) => {
+  t.setSettings({ trayExplained: true });
+  const app = await t.open();
+  const { page } = app;
+  const bytes = await drawPicture(page, { width: 2000, height: 1500 });
+  // Every picture waits twice, for itself and for its small version. All of them together
+  // take longer than the app waits for a page.
+  await page.evaluate(() => {
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = async function () {
+      await new Promise((done) => setTimeout(done, 1800));
+      return read.call(this);
+    };
+  });
+  const files = Array.from({ length: 4 }, (_, index) => ({ name: `${index}.jpg`, bytes }));
+  await giveFiles(page, "drop", files, { x: 700, y: 400 });
+  app.windowMessage("choose-quit");
+  await page.getByRole("dialog", { name: "Photos are being added" }).waitFor();
+  await page.waitForTimeout(10_500);
+  assert.equal(app.hasExited(), false);
+  await app.waitForEnd();
+  assert.equal(savedBoard(t.dataDir).photos.length, 4);
+});
+
 check("quitting ends the app even when its page does not answer", async (t) => {
   t.setSettings({ trayExplained: true });
   const app = await t.open();
@@ -879,6 +975,125 @@ check("the list of groups fits in a small window, and only it hears the keys", a
   assert.equal(saved.notes.length, 31);
 });
 
+check("the bar at the bottom fits in the smallest window with every selection", async ({ open, dataDir }) => {
+  const title = "A long title that is cut in the bar";
+  const item = (id, x, y, groupId) => ({ id, x, y, title: id, tags: [], body: "", groupId, createdAt: 1, updatedAt: 1 });
+  const photo = (id, x, groupId) => {
+    const file = `${"a1".repeat(32)}.jpg`;
+    return { id, x, y: 300, width: 120, file, pixelWidth: 4, pixelHeight: 3, title, groupId, noteId: null, createdAt: 1 };
+  };
+  const board = {
+    ...{ version: 3, deleted: [], deletedPhotos: [] },
+    notes: [item("One", 0, 0, "g1"), item("Two", 300, 0, "g2")],
+    photos: [photo("P1", 0, "g1"), photo("P2", 600, null)],
+    groups: [{ id: "g1", name: title, collapsed: false }, { id: "g2", name: "Two", collapsed: false }],
+    arrows: [{ id: "arrow", from: "One", to: "P2", directed: true, fromSide: null, toSide: null }],
+  };
+  writeFileSync(join(dataDir, "board.json"), JSON.stringify(board));
+  const { page } = await open();
+  const selections = [["One"], ["P1"], ["One", "P2"], ["One", "Two", "P1"], ["g1"], ["g1", "g2"], ["One", "P2", "g1", "g2"], ["arrow"]];
+  /** The rows of the bar, and what of it is not whole or lies on the zoom buttons. */
+  const look = () =>
+    page.evaluate(() => {
+      const box = (element) => element.getBoundingClientRect();
+      const bar = document.querySelector(".selection-bar");
+      const [canvas, zoom] = [".canvas", ".react-flow__controls"].map((name) => box(document.querySelector(name)));
+      const problems = [...bar.children]
+        .filter((element) => {
+          const { left, right, top, bottom, width } = box(element);
+          const x = (left + right) / 2;
+          const isOnTop = [[left + 4, top + 4], [x, (top + bottom) / 2], [right - 4, bottom - 4]].every(([x, y]) =>
+            element.contains(document.elementFromPoint(x, y)),
+          );
+          const isCut = element.matches(".button") && element.scrollWidth > element.clientWidth;
+          return !width || !isOnTop || isCut || left < canvas.left || right > zoom.left || top < canvas.top;
+        })
+        .map((element) => element.textContent);
+      return { problems, rows: new Set([...bar.querySelectorAll(".button")].map((element) => box(element).top)).size };
+    });
+  for (const [width, height] of [[1200, 800], [640, 480]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(300);
+    await page.keyboard.press("Control+0");
+    await page.waitForTimeout(500);
+    for (const ids of selections) {
+      await page.keyboard.press("Escape");
+      for (const id of ids) {
+        const part = board.groups.some((group) => group.id === id) ? ".group-header" : ".note, .photo";
+        const target = id === "arrow" ? page.locator(".react-flow__edge") : page.locator(`.react-flow__node[data-id="${id}"]`).locator(part);
+        // The bar may lie on it.
+        await page.keyboard.down("Control");
+        await target.first().dispatchEvent("click", { ctrlKey: true });
+        await page.keyboard.up("Control");
+      }
+      await page.locator(".selection-bar").waitFor();
+      const { problems, rows } = await look();
+      assert.deepEqual(problems, [], `${width} wide, with ${ids}`);
+      if (width === 1200) assert.equal(rows, 1);
+    }
+  }
+});
+
+check("what lies in the way of an opened group moves aside, and goes back", async ({ open, dataDir }) => {
+  const item = (id, x, y, groupId = null) => ({ id, x, y, title: id, tags: [], body: "", groupId, createdAt: 1, updatedAt: 1 });
+  const board = {
+    ...{ version: 3, deleted: [], arrows: [], photos: [], deletedPhotos: [] },
+    notes: [item("One", 300, 200, "g"), item("Two", 564, 200, "g"), item("Beside", 580, 170), item("Far", 300, 480)],
+    groups: [{ id: "g", name: "Trip", collapsed: true }],
+  };
+  writeFileSync(join(dataDir, "board.json"), JSON.stringify(board));
+  const { page } = await open();
+  const boxOf = (title) => note(page, title).boundingBox();
+  const header = () => page.locator(".group-header").boundingBox();
+  const [beside, far, card] = [await boxOf("Beside"), await boxOf("Far"), await header()];
+  const toggle = () => page.getByRole("button", { name: /^(Expand|Collapse) Trip$/ }).first().click();
+
+  for (const undoes of [false, true]) {
+    await toggle();
+    await note(page, "Two").waitFor();
+    const frame = await page.locator('.react-flow__node[data-id="g"]').boundingBox();
+    const moved = await boxOf("Beside");
+    const isClear =
+      moved.x >= frame.x + frame.width || moved.x + moved.width <= frame.x || moved.y >= frame.y + frame.height || moved.y + moved.height <= frame.y;
+    assert.ok(isClear, "the note is beside the frame");
+    assert.deepEqual(await boxOf("Far"), far);
+    const { x, y } = await header();
+    assert.ok(Math.abs(x - card.x) < 2 && Math.abs(y - card.y) < 2, "the header stays under the mouse");
+    if (undoes) await page.keyboard.press("Control+z");
+    else await toggle();
+    await expectCount(page, ".note", 2);
+    assert.deepEqual(await boxOf("Beside"), beside);
+  }
+});
+
+check("a picture dropped on a collapsed group is in it, and the message can take it back", async ({ open, dataDir }) => {
+  const item = { id: "n", x: 400, y: 300, title: "One", tags: [], body: "", groupId: "g", createdAt: 1, updatedAt: 1 };
+  const board = {
+    ...{ version: 3, deleted: [], arrows: [], photos: [], deletedPhotos: [] },
+    ...{ notes: [item], groups: [{ id: "g", name: "Trip", collapsed: true }] },
+  };
+  writeFileSync(join(dataDir, "board.json"), JSON.stringify(board));
+  const { page } = await open();
+  const card = await page.locator(".group").boundingBox();
+  const at = { x: card.x + card.width / 2, y: card.y + card.height / 2 };
+  const files = async (count) =>
+    Promise.all(Array.from({ length: count }, async (_, index) => ({ name: `${index}.jpg`, bytes: await drawPicture(page, {}) })));
+  const isSelected = () => page.locator('.react-flow__node.selected[data-id="g"]').waitFor();
+
+  await giveFiles(page, "drop", await files(1), at);
+  await page.getByText("1 photo added to Trip.").waitFor();
+  await isSelected();
+  await page.locator(".toast button").click();
+  await page.waitForTimeout(700);
+  assert.equal(savedBoard(dataDir).photos.length, 0);
+
+  await giveFiles(page, "drop", await files(3), at);
+  await page.getByText("3 photos added to Trip.").waitFor();
+  await isSelected();
+  await page.getByText("Saved", { exact: true }).waitFor();
+  assert.deepEqual(savedBoard(dataDir).photos.map(({ groupId }) => groupId), ["g", "g", "g"]);
+});
+
 check("the list in the settings is not cut off", async ({ open }) => {
   const { page } = await open();
   await page.setViewportSize({ width: 640, height: 480 });
@@ -965,7 +1180,18 @@ check("the hands over the canvas are the pictures of the app, in both looks", as
       const box = await page.locator(selector).locator(part).first().boundingBox();
       await press(box.x + 5, box.y + 5);
       await expectHand(`${selector}.dragging`, "grabbing");
+      // What counts is the hand of whatever is under the mouse. The frame of a group is under the notes.
+      const over = await note(page, "Two").boundingBox();
+      const start = { x: box.x + 25, y: box.y + 5 };
+      for (const { x, y } of [start, { x: over.x + 60, y: over.y + 60 }, { x: 1100, y: 640 }, start]) {
+        await page.mouse.move(x, y, { steps: 4 });
+        const shown = await page.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor, [x, y]);
+        assert.match(shown, / 16 18, grabbing$/, `${selector} at ${x}, ${y}`);
+      }
+      await page.mouse.move(box.x + 5, box.y + 5);
       await page.mouse.up();
+      await page.waitForTimeout(50);
+      await expectHand(selector, "grab");
     }
     await press(1100, 640);
     await expectHand(`${pane}.dragging`, "grabbing", "::before");

@@ -40,6 +40,10 @@ Click the box of a checklist item to tick or untick it. The note does not have t
 
 The signs are visible while you write, and the note shows the finished look afterwards. Everything else, such as links, HTML and numbered lines, is shown as it was typed. The notes file holds the text with its signs, so nothing changes in it. Titles and tags are plain text.
 
+## Groups
+
+A group can be collapsed to a small card. When you open it again, everything in its way moves aside to the nearest free place, and goes back when you collapse the group. What you have moved in the meantime stays where you put it. After a restart of the app things stay where they are.
+
 ## Photos
 
 Drop pictures from the Explorer on the canvas, paste a copied one with Ctrl+V, or choose files with the button beside "New note". JPG, PNG, WebP and GIF work, up to 100 MB each. What a file is, its content decides and not its name.
@@ -83,6 +87,8 @@ The app keeps a copy of the present notes first, for 30 days, and one Undo takes
 ## Closing the window
 
 The close button hides the window and the app stays in the system tray. Click the icon to bring the window back; its menu has "Open" and "Quit". In the settings the close button can be made to end the app instead. Starting the app a second time shows the window that is already there.
+
+While photos are being added, quitting waits until they are on the canvas. The window shows this, and there you can also stay or close without them.
 
 On Linux the close button always ends the app, because many desktops there show no tray icons.
 
