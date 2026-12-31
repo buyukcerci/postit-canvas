@@ -72,6 +72,11 @@ public static class Windows {
         return text.ToString();
     }
 
+    // WM_GETICON
+    public static IntPtr GetIcon(IntPtr window, int kind) {
+        return SendMessage(window, 0x007F, new IntPtr(kind), IntPtr.Zero);
+    }
+
     // Selects everything and replaces it, like a paste. The file window does not take
     // notice of WM_SETTEXT and would use the old name.
     public static void Paste(IntPtr field, string text) {
@@ -123,6 +128,24 @@ switch ($Action) {
         $listener = [Windows]::Find($ProcessId, "Tao Thread Event Target", $null)
         if ($listener -eq 0) { throw "the app has no window that listens" }
         Send-Message $listener 0x0016 1 0
+    }
+    # The sizes of the small and the large icon, and whether both are the pictures in the file.
+    "compare-icons" {
+        Add-Type -AssemblyName System.Drawing
+        foreach ($kind in 0, 1) {
+            $handle = [Windows]::GetIcon($main, $kind)
+            if ($handle -eq 0) { "none"; continue }
+            $shown = [Drawing.Icon]::FromHandle($handle).ToBitmap()
+            $size = $shown.Width
+            $drawn = (New-Object Drawing.Icon $Path, $size, $size).ToBitmap()
+            $same = $drawn.Width -eq $size
+            for ($i = 0; $same -and $i -lt $size * $size; $i++) {
+                $x = $i % $size
+                $y = [Math]::Floor($i / $size)
+                $same = $shown.GetPixel($x, $y) -eq $drawn.GetPixel($x, $y)
+            }
+            if ($same) { "$size" } else { "$size, another picture" }
+        }
     }
     "file-name" { [Windows]::GetText((Wait-FileWindow).Field) }
     # WM_COMMAND with IDOK or IDCANCEL, like a click on the button.

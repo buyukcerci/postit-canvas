@@ -392,6 +392,8 @@ pub fn run() {
             }
             let window = window.build()?;
             paint_background(&window, chosen)?;
+            #[cfg(windows)]
+            icon::keep_sharp(&window);
             window.show()?;
             window.set_focus()?;
             Ok(())

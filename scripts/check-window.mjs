@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { drawPicture, gif, giveFiles } from "./pictures.mjs";
 import { findExe, makeDataDir, removeDataDir, startAgain, startApp } from "./real-app.mjs";
 
@@ -1371,6 +1372,15 @@ check("the close button hides the app in the tray, and the tray brings it back",
   app.windowMessage("choose-quit");
   await app.waitForEnd();
   await note((await t.open()).page, "Stays").waitFor();
+});
+
+check("the window has the icons drawn for the title bar and the taskbar", async ({ open }) => {
+  const app = await open();
+  const scale = await app.page.evaluate(() => devicePixelRatio);
+  const sizes = [16, 20, 24, 32, 40, 48, 64, 256];
+  const drawn = [16, 32].map((size) => String(sizes.find((has) => has >= size * scale)));
+  const file = fileURLToPath(new URL("../src-tauri/icons/icon.ico", import.meta.url));
+  assert.deepEqual(app.windowMessage("compare-icons", file).split(/\r?\n/), drawn);
 });
 
 check("a note that was open when the window was closed can be written on", async (t) => {

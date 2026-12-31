@@ -21,6 +21,10 @@ tauri-plugin-single-instance = "2"
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
+[target.'cfg(windows)'.dependencies]
+# Only for the icons of the window and the tray. Tauri uses the same version.
+windows = { version = "0.62", features = ["Win32_System_LibraryLoader", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
 [dev-dependencies]
 tempfile = "3"
 

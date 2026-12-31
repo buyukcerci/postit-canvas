@@ -47,15 +47,17 @@ pub fn create(app: &AppHandle) -> tauri::Result<bool> {
             }
         });
     #[cfg(windows)]
-    let screen = app.primary_monitor().ok().flatten();
-    #[cfg(windows)]
-    let drawn = screen.and_then(|screen| icon::load(16.0 * screen.scale_factor()));
+    let drawn = icon::tray_pixels(app).and_then(icon::load);
     #[cfg(not(windows))]
     let drawn = None;
     if let Some(icon) = drawn.or_else(|| app.default_window_icon().cloned()) {
         tray = tray.icon(icon);
     }
-    tray.build(app)?;
+    let tray = tray.build(app)?;
+    #[cfg(windows)]
+    icon::keep_tray_sharp(&tray);
+    #[cfg(not(windows))]
+    drop(tray);
     Ok(true)
 }
 
