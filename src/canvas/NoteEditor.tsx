@@ -3,6 +3,7 @@ import { addTags } from "../board/text";
 import type { Note } from "../board/types";
 import { stopEditing, useApp, writeNote, type EditField } from "../state/store";
 import { keepScroll } from "./keepScroll";
+import { LongText } from "./LongText";
 import { openField, type TextField } from "./textField";
 
 /**
@@ -56,13 +57,15 @@ export function NoteEditor({ note, field }: { note: Note; field: EditField }) {
 function BodyInput({ note, field, isFirst }: { note: Note; field: RefObject<TextField | null>; isFirst: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const { id } = note;
+  const [isLong, setLong] = useState(false);
   // The canvas gives the note a moment later than the board has it.
   const body = useApp((state) => state.board.notes[id]?.body ?? note.body);
 
   // In a layout effect the field is still on the page when it is closed, and knows how far it was scrolled.
   useLayoutEffect(() => {
     const { board } = useApp.getState();
-    const opened = openField(host.current!, board.notes[id]?.body ?? "", (body) => writeNote(id, { body }));
+    const write = (body: string) => writeNote(id, { body });
+    const opened = openField(host.current!, board.notes[id]?.body ?? "", write, () => setLong(true));
     field.current = opened;
     const leave = keepScroll(id, opened.scroller);
     return () => {
@@ -80,7 +83,11 @@ function BodyInput({ note, field, isFirst }: { note: Note; field: RefObject<Text
     else field.current?.putCursor(Infinity);
   }, [isFirst, field]);
 
-  return <div ref={host} className="note-body nodrag" data-field="body" />;
+  return (
+    <LongText id={id} isLong={isLong} canTab>
+      <div ref={host} className="note-body nodrag" data-field="body" />
+    </LongText>
+  );
 }
 
 function TagInput({ note }: { note: Note }) {

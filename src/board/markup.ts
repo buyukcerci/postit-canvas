@@ -4,6 +4,9 @@
  * whatever is not one of the six stays as it was typed.
  */
 
+/** A longer text is shown as it was typed, open and closed. Reading its signs would take too long after each key. */
+export const MAX_FORMATTED = 20_000;
+
 export type Mark = "bold" | "italic" | "strike";
 
 /** Plain text, or a stretch of text with a mark. */

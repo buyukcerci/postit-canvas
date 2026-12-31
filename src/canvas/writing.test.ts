@@ -345,18 +345,26 @@ test("a formatted text of a megabyte can be pasted in bold text", () => {
   expect(letters(text.raw)).toBe(letters("one" + sentence.repeat(13_000) + "two"));
 }, 60_000);
 
-test("a very long line shows its signs", () => {
-  const long = "a **b** " + "c ".repeat(10_000);
-  const text = open(`- ${long}|\n- **d**`);
-  expect(text.seen).toBe(`- ${long}|\n•d`);
-  text.type("*e*");
-  expect(text.raw).toBe(`- ${long}*e*\n- **d**`);
+test("a very long text shows its signs until it is opened again", () => {
+  const long = "a **b**\n- [ ] c " + "d ".repeat(10_000);
+  const text = open("**e**\n- f |");
+  text.paste(long);
+  expect(text.seen).toBe(`**e**\n- f ${long}|`);
+  text.keys("Ctrl+B", "Ctrl+I", "List", "Enter");
+  text.type("*g*");
+  expect(text.seen).toBe(`**e**\n- f ${long}\n*g*|`);
+  text.keys("Ctrl+Z", "Ctrl+Z", "Ctrl+Z");
+  expect(text.seen).toBe("**e**\n- f |");
+  text.keys("Ctrl+Y");
+  expect(text.raw).toBe(`**e**\n- f ${long}`);
 });
 
-test("an empty format goes when its line gets very long", () => {
-  const text = open(`a |\n${"c ".repeat(10_000)}`);
-  text.keys("Ctrl+B", "Delete");
-  expect(text.raw).toBe(`a ${"c ".repeat(10_000)}`);
+test("an empty format is not saved when a text gets very long, and does not come back", () => {
+  const text = open("a |");
+  text.keys("Ctrl+B");
+  text.paste("c ".repeat(10_001));
+  text.keys("Ctrl+Z");
+  expect(text.note).toBe("a ");
 });
 
 test.each([

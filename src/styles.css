@@ -20,6 +20,7 @@
   --paper-edge: light-dark(#ead98c, #6e6236);
   --paper-ink-soft: light-dark(#6d685e, #c4bb9c);
   /* The frame of a photo is light in both looks, like the paper of an instant camera. */
+  --paper-box: light-dark(#fffae0, #3d361e);
   --photo: light-dark(#ffffff, #dedacf);
   --photo-edge: light-dark(#d9d4c7, #b9b4a6);
   --photo-ink: light-dark(#2f2d29, #2f2d29);
@@ -317,6 +318,41 @@ h3.note-title {
 
 .note-body.nowheel {
   overflow-y: auto;
+}
+
+/* A very long text is in a box of its own, see canvas/LongText.tsx. */
+.short-text {
+  display: contents;
+}
+
+.long-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 -6px;
+  padding: 0 11px 6px 7px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 6px;
+  background: var(--paper-box);
+}
+
+.copy-button {
+  flex: none;
+  align-self: flex-end;
+  margin-right: -8px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--paper-ink-soft);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.copy-button:hover {
+  background: var(--tag-hover);
+  color: var(--ink);
 }
 
 .note-tags {
@@ -1188,6 +1224,19 @@ dialog::backdrop {
 .format-bar {
   gap: 2px;
   padding: 6px;
+}
+
+.icon-button:disabled {
+  background: none;
+  color: var(--ink-soft);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.format-note {
+  padding: 0 8px;
+  color: var(--ink-soft);
+  font-size: 13px;
 }
 
 .icon-button[aria-pressed="true"] {

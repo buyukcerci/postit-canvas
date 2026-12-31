@@ -1,12 +1,14 @@
 import type { NodeProps } from "@xyflow/react";
 import { memo, useCallback, useEffect, useState } from "react";
 import { NoteEditor } from "./NoteEditor";
+import { LongText } from "./LongText";
 import { NoteText } from "./NoteText";
 import { Anchor } from "./Anchor";
 import { CoveredArrows } from "./CoveredArrows";
 import { Dots } from "./Dots";
 import { keepScroll } from "./keepScroll";
 import type { NoteNodeType } from "./nodes";
+import { MAX_FORMATTED } from "../board/markup";
 
 export const NoteNode = memo(function NoteNode(props: NodeProps<NoteNodeType>) {
   const { data, selected } = props;
@@ -25,6 +27,7 @@ export const NoteNode = memo(function NoteNode(props: NodeProps<NoteNodeType>) {
       </>
     );
   }
+  const isLong = note.body.length > MAX_FORMATTED;
   return (
     <div
       className="note-place"
@@ -37,9 +40,11 @@ export const NoteNode = memo(function NoteNode(props: NodeProps<NoteNodeType>) {
           {note.title.trim() || "Untitled"}
         </h3>
         {/* The wheel scrolls the text of a selected note and zooms the canvas otherwise. */}
-        <div ref={body} className={selected ? "note-body nowheel" : "note-body"}>
-          <NoteText id={note.id} body={note.body} />
-        </div>
+        <LongText id={id} isLong={isLong} canTab={selected}>
+          <div ref={body} className={selected ? "note-body nowheel" : "note-body"}>
+            {isLong ? note.body : <NoteText id={id} body={note.body} />}
+          </div>
+        </LongText>
         {note.tags.length > 0 && (
           <ul className="note-tags">
             {note.tags.map((tag) => (

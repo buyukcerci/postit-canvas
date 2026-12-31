@@ -2,7 +2,7 @@ import { useReactFlow } from "@xyflow/react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { noteRect } from "../board/geometry";
 import type { Format } from "../board/markupEdits";
-import { format, useFormats } from "../canvas/textField";
+import { format, useFormats, type AtCursor } from "../canvas/textField";
 import { useApp } from "../state/store";
 import { BoldIcon, ChecklistIcon, HeadingIcon, ItalicIcon, ListIcon, StrikeIcon } from "./icons";
 
@@ -21,12 +21,12 @@ const DOUBLE_CLICK_MS = 500;
 
 /** The formats for the text of a note, in the place of the selection bar while the text is being written. */
 export function FormatBar() {
-  const formats = useFormats();
+  const atCursor = useFormats();
   const id = useApp((state) => state.editing?.id);
-  return id && formats ? <Bar noteId={id} formats={formats} /> : null;
+  return id && atCursor ? <Bar noteId={id} {...atCursor} /> : null;
 }
 
-function Bar({ noteId, formats }: { noteId: string; formats: Format[] }) {
+function Bar({ noteId, isPlain, formats }: AtCursor & { noteId: string }) {
   const root = useRef<HTMLDivElement>(null);
   const flow = useReactFlow();
 
@@ -80,6 +80,7 @@ function Bar({ noteId, formats }: { noteId: string; formats: Format[] }) {
           key={name}
           className="icon-button"
           tabIndex={-1}
+          disabled={isPlain}
           aria-label={button.name}
           aria-pressed={formats.includes(name)}
           title={button.keys ? `${button.name} (${button.keys})` : button.name}
@@ -88,6 +89,7 @@ function Bar({ noteId, formats }: { noteId: string; formats: Format[] }) {
           {button.icon}
         </button>
       ))}
+      {isPlain && <span className="format-note">No formats in a very long text</span>}
     </div>
   );
 }

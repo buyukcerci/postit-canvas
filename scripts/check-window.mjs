@@ -2246,6 +2246,102 @@ check("a text of a megabyte can be pasted without the app standing still", async
   await page.getByText("Saved", { exact: true }).waitFor();
 });
 
+check("a very long text can be opened and written on without the app standing still", async ({ open, dataDir }) => {
+  const words = "Lorem **ipsum** dolor sit amet, *consectetur* adipiscing elit sed do eiusmod";
+  const texts = {
+    lines: (words + "\n").repeat(13_000),
+    "one line": (words + " ").repeat(13_000),
+    // Just short enough for the finished look.
+    formatted: (words + " ").repeat(259),
+  };
+  const item = { y: 200, tags: [], groupId: null, createdAt: 1, updatedAt: 1 };
+  const notes = Object.values(texts).map((body, index) => ({ ...item, id: "n" + index, x: 100 + index * 280, title: "Long", body }));
+  writeFileSync(join(dataDir, "board.json"), JSON.stringify({ version: 1, notes, groups: [], arrows: [], deleted: [] }));
+  const { page } = await open();
+  await note(page, "Long").first().waitFor();
+  await expectCount(page, ".long-text", 2);
+  const drawn = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
+  for (const [index, [name, body]] of Object.entries(texts).entries()) {
+    const place = page.locator(`.react-flow__node[data-id="n${index}"] .note-body`);
+    const closed = await place.boundingBox();
+    const timed = async (what, act) => {
+      const start = Date.now();
+      await act();
+      await drawn();
+      // The slowest computer that this is for has a lot of time here. It is about texts that never open.
+      assert.ok(Date.now() - start < 5000, `${name}: ${what} took ${Date.now() - start} ms`);
+    };
+    await timed("opening", () => page.mouse.dblclick(closed.x + 30, closed.y + 60));
+    // Below it is the field for the tags.
+    const { x, y, width } = await place.boundingBox();
+    assert.deepEqual([x, y, width], [closed.x, closed.y, closed.width], "it stays at its place");
+    await page.keyboard.press("Control+End");
+    for (const key of ["x", "Enter", "y", "ArrowLeft", "Backspace"]) await timed(key, () => page.keyboard.press(key));
+    // Backspace has joined the two lines again.
+    const written = await textField(page).inputValue();
+    assert.ok(written.startsWith(body) && written.endsWith("xy"), written.slice(-20));
+    await timed("closing", () => page.keyboard.press("Escape"));
+  }
+});
+
+check("a very long text has a button that copies it", async ({ open, dataDir }) => {
+  const body = "**a** line\n".repeat(2_000);
+  const item = { id: "a", x: 300, y: 200, title: "Long", tags: [], groupId: null, createdAt: 1, updatedAt: 1, body };
+  writeFileSync(join(dataDir, "board.json"), JSON.stringify({ version: 1, notes: [item], groups: [], arrows: [], deleted: [] }));
+  const { page } = await open();
+  const button = page.locator(".copy-button");
+  await button.waitFor();
+  // The browser gives the event, also with nothing selected. Stopped here, it leaves the clipboard of the computer alone.
+  await page.evaluate(() => {
+    window.events = [];
+    window.addEventListener("copy", (event) => {
+      window.events.push(event.isTrusted);
+      if (event.isTrusted) event.stopImmediatePropagation();
+    }, true);
+  });
+  const place = await button.boundingBox();
+  await button.click();
+  assert.deepEqual(await page.evaluate(() => window.events), [true]);
+  await expectCount(page, ".react-flow__node.selected", 0);
+  // From here on the page makes the event itself, with a clipboard of its own.
+  await page.evaluate(() => {
+    document.execCommand = () => {
+      window.copied = new DataTransfer();
+      const event = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: window.copied });
+      return document.activeElement.dispatchEvent(event);
+    };
+  });
+  const copied = () => page.evaluate(() => {
+    const all = [[...window.copied.types], window.copied.getData("text/plain")];
+    window.copied = null;
+    return all;
+  });
+  await button.click();
+  assert.deepEqual(await copied(), [["text/plain"], body]);
+  assert.equal(await button.innerText(), "Copied");
+  await expectCount(page, ".note.is-editing", 0);
+
+  const title = await note(page, "Long").boundingBox();
+  await page.mouse.click(title.x + 30, title.y + 20);
+  await expectCount(page, ".react-flow__node.selected", 1);
+  await page.locator(".react-flow__node").focus();
+  await page.keyboard.press("Tab");
+  assert.ok(await button.evaluate((element) => element === document.activeElement), "Tab goes to the button");
+  await page.keyboard.press("Enter");
+  assert.equal((await copied())[1], body);
+  await expectCount(page, ".note.is-editing", 0);
+
+  await page.mouse.dblclick(place.x - 100, place.y + 60);
+  await expectCount(page, ".note.is-editing", 1);
+  assert.deepEqual(await button.boundingBox(), place, "the button stays at its place");
+  await button.click();
+  assert.equal((await copied())[1], body);
+  await page.keyboard.press("Control+b");
+  await page.keyboard.press("Control+i");
+  assert.equal(await textField(page).inputValue(), body);
+  assert.equal(await page.locator(".format-bar button:disabled").count(), 6);
+});
+
 check("a photo changes its size, gets a title and is shown large in full quality", async ({ open, dataDir }) => {
   const { page, close } = await open();
   const bytes = await drawPicture(page, { width: 3000, height: 2000 });

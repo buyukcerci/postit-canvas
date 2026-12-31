@@ -15,7 +15,7 @@ import {
   type TransactionSpec,
 } from "@codemirror/state";
 import { asOld, pairsIn, readLine, settle, waitingPairs, type LineLook, type OldPair } from "../board/hiddenSigns";
-import { charBefore, type Mark, type Pair } from "../board/markup";
+import { charBefore, MAX_FORMATTED, type Mark, type Pair } from "../board/markup";
 import {
   enterKey,
   markChanges,
@@ -89,6 +89,15 @@ const revealed = StateField.define<Piece | null>({
   },
 });
 
+/** Whether the text is so long that it is shown as it was typed. That lasts until the note is opened again. */
+const plain = StateField.define<boolean>({
+  create: ({ doc }) => doc.length > MAX_FORMATTED,
+  update: (isPlain, { newDoc }) => isPlain || newDoc.length > MAX_FORMATTED,
+});
+export const isPlain = (state: EditorState): boolean => state.field(plain);
+/** For a field that has shown its text in this way before. */
+export const staysPlain: Extension = plain.init(() => true);
+
 /** Signs that were put right after the cursor has left them. Nothing of it can be seen. */
 const tidied = StateEffect.define<null>();
 /** For changes that know themselves what becomes of the signs. */
@@ -108,6 +117,7 @@ export interface ShownLine extends LineLook {
 /** `head` is the cursor, when it is not where the state has it. */
 export function lookAt(state: EditorState, place: number, head = state.selection.main.head): ShownLine {
   const { from, to, text } = state.doc.lineAt(place);
+  if (isPlain(state)) return { start: null, content: from, pairs: [], from, to, shown: [], hidden: [] };
   const look = readLine(text, from, head >= from && head <= to ? head : null, state.field(held));
   const piece = state.field(revealed);
   const isShownLine = piece?.isLine && piece.from <= to && piece.to >= from;
@@ -129,7 +139,7 @@ export function lookAt(state: EditorState, place: number, head = state.selection
 
 /** Whether other signs are hidden, in the same text. */
 export const hasNewLook = (before: EditorState, now: EditorState): boolean =>
-  before.field(held) !== now.field(held) || before.field(revealed) !== now.field(revealed);
+  isPlain(before) !== isPlain(now) || before.field(held) !== now.field(held) || before.field(revealed) !== now.field(revealed);
 
 /** Whether the signs at the start of the line are shown as they were typed. */
 export const showsStart = ({ start, from, content, hidden }: ShownLine): boolean =>
@@ -380,7 +390,7 @@ function withRightCursor(tr: Transaction, spec: TransactionSpec): TransactionSpe
 }
 
 const keepSignsRight = EditorState.transactionFilter.of((tr) => {
-  if (tr.annotation(isRight)) return tr;
+  if (tr.annotation(isRight) || isPlain(tr.startState)) return tr;
   if (tr.isUserEvent("input.type.compose")) {
     // Other changes would disturb the input method. The signs wait until the word is finished.
     const pairs = new Map<number, Pair>();
@@ -431,6 +441,7 @@ export function textOf(state: EditorState): string {
 /** The selected text with the signs of its formats, also when only a part of a formatted text is selected. */
 export function markedText(state: EditorState): string {
   const { from, to } = state.selection.main;
+  if (isPlain(state)) return state.sliceDoc(from, to);
   const texts: string[] = [];
   for (let at = from; at <= to; ) {
     const line = lookAt(state, at);
@@ -469,7 +480,7 @@ function withSignsAtWords(text: string, openings: Pair[], closings: Pair[], leng
   return settle(text, null, old).text;
 }
 
-// Keys
+// Keys. In a very long text most of them do what CodeMirror does.
 
 /** Without the signs of one format, those of another one around a part of a word can be none any more. */
 function withOtherMarks(state: EditorState, now: Field, mark: Mark, after: Field): Field {
@@ -542,6 +553,7 @@ function waiting({ text, start, end }: Field): Pair[] {
 const seenLength = (state: EditorState) => visible(state, lookAt(state, state.selection.main.head)).text.length;
 
 export function pressFormat({ state, dispatch }: Target, name: Format): void {
+  if (isPlain(state)) return;
   const now = toField(state);
   const edit = toggleFormat(now, name);
   if (!edit) return;
@@ -577,7 +589,8 @@ function latest(steps: Step[]): Step[] {
 /** The text with a cursor that was not in it. */
 function tidyText(state: EditorState): Field {
   const { from: at, to, text } = state.doc.lineAt(state.field(held)[0]!.from);
-  const old = lookAt(state, at).pairs.map((pair) => asOld(text, shiftPair(pair, -at)));
+  const pairs = isPlain(state) ? state.field(held) : lookAt(state, at).pairs;
+  const old = pairs.map((pair) => asOld(text, shiftPair(pair, -at)));
   const settled = settle(text, null, old, [], [state.selection.main.head - at]);
   const cursor = at + settled.places[0]!;
   return { text: state.sliceDoc(0, at) + settled.text + state.sliceDoc(to), start: cursor, end: cursor };
@@ -599,6 +612,10 @@ function withoutBlank(state: EditorState): Field {
 }
 
 export function pressEnter({ state, dispatch }: Target): boolean {
+  if (isPlain(state)) {
+    dispatch(state.update(state.replaceSelection("\n"), { userEvent: "input", scrollIntoView: true }));
+    return true;
+  }
   const before = toField(state);
   const now = withoutBlank(state);
   const edit = enterKey(now) ?? { from: now.start, to: now.end, insert: "\n", start: now.start + 1, end: now.start + 1 };
@@ -616,6 +633,7 @@ function remove(state: EditorState, from: number, to: number, cursor: number): T
 export const pressBackspace =
   (unit: "character" | "word" = "character") =>
   ({ state, dispatch }: Target): boolean => {
+    if (isPlain(state)) return false;
     const { empty, from, to, head } = state.selection.main;
     const back = unit === "character" && takeEnterBack(toField(state), state.field(entered));
     if (back) {
@@ -649,6 +667,7 @@ export const pressBackspace =
 export const pressDelete =
   (unit: "character" | "word" = "character") =>
   ({ state, dispatch }: Target): boolean => {
+    if (isPlain(state)) return false;
     const { empty, from, to, head } = state.selection.main;
     const start = empty ? skip(lookAt(state, head), head, 1) : from;
     const end = empty ? step(state, head, 1, unit) : to;
@@ -660,6 +679,7 @@ export const pressDelete =
 export const pressArrow =
   (dir: 1 | -1, unit: "character" | "word", isExtending: boolean) =>
   ({ state, dispatch }: Target): boolean => {
+    if (isPlain(state)) return false;
     const { empty, from, to, anchor, head } = state.selection.main;
     if (isExtending) {
       dispatch(state.update({ selection: { anchor, head: step(state, head, dir, unit) }, scrollIntoView: true }));
@@ -707,6 +727,7 @@ export function typeText(target: Target, text: string): void {
   target.dispatch(
     target.state.update(target.state.replaceSelection(text), { userEvent: "input.type", scrollIntoView: true }),
   );
+  if (isPlain(target.state)) return;
   const over = /[*_~]/.test(text) && typedOver(target.state);
   if (over) return target.dispatch(over);
   const { state } = target;
@@ -726,6 +747,7 @@ export function typeText(target: Target, text: string): void {
 
 /** Shows the signs of the formatted text at a place, and selects the word there. */
 export function showSigns({ state, dispatch }: Target, place: number): void {
+  if (isPlain(state)) return;
   const word = wordAt(state, place);
   if (!word) return;
   const line = lookAt(state, place);
@@ -778,4 +800,4 @@ const effectsForUndo = invertedEffects.of((tr) => {
 });
 
 /** All of it, for the state of a text field. */
-export const writing: Extension = [history(), held, revealed, entered, keepSignsRight, effectsForUndo];
+export const writing: Extension = [history(), plain, held, revealed, entered, keepSignsRight, effectsForUndo];

@@ -1,5 +1,5 @@
 import { standardKeymap } from "@codemirror/commands";
-import { EditorSelection, EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { Direction, EditorView, keymap, placeholder } from "@codemirror/view";
 import { useSyncExternalStore } from "react";
 import { formatsAt, type Format } from "../board/markupEdits";
@@ -10,6 +10,7 @@ import { looks } from "./look";
 import styles from "./textField.css?inline";
 import {
   endComposition,
+  isPlain,
   markedText,
   pressArrow,
   pressBackspace,
@@ -20,6 +21,7 @@ import {
   pressUndo,
   selectAll,
   showSigns,
+  staysPlain,
   textOf,
   typeText,
   writing,
@@ -154,7 +156,8 @@ export interface TextField {
 const sheet = "adoptedStyleSheets" in document ? new CSSStyleSheet() : null;
 sheet?.replaceSync(formattedText + styles);
 
-export function openField(host: HTMLElement, body: string, onChange: (body: string) => void): TextField {
+/** `onPlain` is called when the text is so long that it is shown as it was typed, also at once. */
+export function openField(host: HTMLElement, body: string, onChange: (body: string) => void, onPlain = () => {}): TextField {
   if (!host.shadowRoot) {
     const { adoptedStyleSheets } = host.attachShadow({ mode: "open", delegatesFocus: true });
     if (sheet) adoptedStyleSheets.push(sheet);
@@ -162,13 +165,15 @@ export function openField(host: HTMLElement, body: string, onChange: (body: stri
   }
   const root = host.shadowRoot!;
   let given = body;
-  const stateOf = (doc: string) =>
+  const stateOf = (doc: string, more: Extension = []) =>
     EditorState.create({
       doc,
       extensions: [
         extensions,
-        EditorView.updateListener.of(({ docChanged, state }) => {
+        more,
+        EditorView.updateListener.of(({ docChanged, startState, state }) => {
           if (!docChanged) return;
+          if (isPlain(state) && !isPlain(startState)) onPlain();
           const text = textOf(state);
           if (text === given) return;
           given = text;
@@ -180,12 +185,15 @@ export function openField(host: HTMLElement, body: string, onChange: (body: stri
   // The browser gives it the keyboard after a click on the scroll bar, and when the field itself gets it.
   view.scrollDOM.addEventListener("focus", () => view.focus());
   fields.set(host, view);
+  if (isPlain(view.state)) onPlain();
   return {
     show(body) {
       if (body === given) return;
       given = body;
       const { anchor } = view.state.selection.main;
-      view.setState(stateOf(body));
+      const wasPlain = isPlain(view.state);
+      view.setState(stateOf(body, wasPlain ? staysPlain : []));
+      if (isPlain(view.state) && !wasPlain) onPlain();
       view.dispatch({ selection: { anchor: Math.min(anchor, view.state.doc.length) }, userEvent: "select" });
     },
     scroller: view.scrollDOM,
@@ -217,12 +225,19 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** The formats at the cursor, or null while no text of a note is being written. */
-export function useFormats(): Format[] | null {
+/** What the text at the cursor is. A very long one has no formats, see LongText.tsx. */
+export interface AtCursor {
+  isPlain: boolean;
+  formats: Format[];
+}
+
+/** Null while no text of a note is being written. */
+export function useFormats(): AtCursor | null {
   // A string, because the hook compares the results.
   const formats = useSyncExternalStore(subscribe, () => {
     const view = activeField();
     if (!view) return null;
+    if (isPlain(view.state)) return "plain";
     // Only the lines with the selection count, and a text can be very long.
     const { doc, selection } = view.state;
     const { from, to } = selection.main;
@@ -230,5 +245,7 @@ export function useFormats(): Format[] | null {
     const text = doc.sliceString(at, doc.lineAt(to).to);
     return formatsAt({ text, start: from - at, end: to - at }).join(" ");
   });
-  return formats === null ? null : (formats.split(" ").filter(Boolean) as Format[]);
+  if (formats === null) return null;
+  const isLong = formats === "plain";
+  return { isPlain: isLong, formats: isLong ? [] : (formats.split(" ").filter(Boolean) as Format[]) };
 }

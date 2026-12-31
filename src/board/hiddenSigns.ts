@@ -1,6 +1,7 @@
 import {
   hasText,
   isDivider,
+  MAX_FORMATTED,
   readLineStart,
   readPairs,
   type LineStart,
@@ -14,9 +15,6 @@ import { pairsWithLetter, toWords, type Stretch } from "./markupEdits";
  * while the text is written, and what becomes of them when the text around them changes: a sign
  * that was hidden never comes into view by itself. All places count from the start of the text.
  */
-
-/** A longer line shows its signs, because it would be read again after each key. */
-export const MAX_LINE = 20_000;
 
 /** How a line of an open note looks. */
 export interface LineLook {
@@ -40,7 +38,7 @@ const read: { text: string; pairs: Pair[] }[] = [];
 function pairsOf(text: string): Pair[] {
   const known = read.find((one) => one.text === text);
   if (known) return known.pairs;
-  const pairs = text.length > MAX_LINE ? [] : readPairs(text);
+  const pairs = text.length > MAX_FORMATTED ? [] : readPairs(text);
   read.unshift({ text, pairs });
   if (read.length > 50) read.pop();
   return pairs;
@@ -67,7 +65,7 @@ const keysOf = (text: string, pairs: Pair[]) => new Set(pairs.map((pair) => keyO
  * cursor behind the space, or with nothing in them yet. They count only while the cursor is there.
  */
 export function readLine(line: string, at: number, cursor: number | null, held: Pair[] = []): LineLook {
-  if (line.length > MAX_LINE) return { start: null, content: at, pairs: [] };
+  if (line.length > MAX_FORMATTED) return { start: null, content: at, pairs: [] };
   const found = readLineStart(line);
   const start = found && (cursor !== null || hasText(found.kind, line.slice(found.length))) ? found : null;
   const content = start?.length ?? 0;
@@ -107,7 +105,7 @@ export function asOld(text: string, pair: Pair): OldPair {
 
 /** The pairs of a line around the cursor that are none before the next letter is there. */
 export function waitingPairs(line: string, at: number, cursor: number): Pair[] {
-  if (line.length > MAX_LINE) return [];
+  if (line.length > MAX_FORMATTED) return [];
   const shift = at + (readLineStart(line)?.length ?? 0);
   if (cursor < shift) return [];
   const text = line.slice(shift - at);
@@ -142,7 +140,7 @@ function reader(text: string, cursor: number | null) {
   const read = (place: number) => {
     if (place >= line.from && place <= line.to) return line;
     const { from, to, text: all } = lineOf(text, place);
-    const isLong = all.length > MAX_LINE;
+    const isLong = all.length > MAX_FORMATTED;
     const shift = isLong ? from : from + (readLineStart(all)?.length ?? 0);
     const rest = text.slice(shift, to);
     const pairs = pairsOf(rest).map((pair) => by(pair, shift));
