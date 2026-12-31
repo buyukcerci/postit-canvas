@@ -69,6 +69,18 @@ test("a box can be ticked, and Ctrl+Z takes it back", () => {
   expect(text.note()).toBe("- [ ] süt\n- [ ] **ekmek**");
 });
 
+test("typed signs turn into the format, and Ctrl+Z shows them again", () => {
+  const text = open("");
+  text.write("- **a**");
+  expect(text.lines()[0]!.querySelector("strong")!.textContent).toBe("a");
+  expect(text.lines()[0]!.textContent).toBe("a");
+  text.press("z", true);
+  expect(text.lines()[0]!.textContent).toBe("**a**");
+  expect(text.note()).toBe("- **a**");
+  text.press("y", true);
+  expect(text.lines()[0]!.textContent).toBe("a");
+});
+
 test("with nothing selected the clipboard stays as it is", () => {
   const text = open("süt");
   expect([text.clipboard("copy"), text.clipboard("cut"), text.note()]).toEqual(["", "", "süt"]);

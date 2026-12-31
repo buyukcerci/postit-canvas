@@ -15,7 +15,7 @@ import {
   type TransactionSpec,
 } from "@codemirror/state";
 import { asOld, pairsIn, readLine, settle, waitingPairs, type LineLook, type OldPair } from "../board/hiddenSigns";
-import type { Mark, Pair } from "../board/markup";
+import { charBefore, type Mark, type Pair } from "../board/markup";
 import {
   enterKey,
   markChanges,
@@ -611,9 +611,53 @@ export function selectAll({ state, dispatch }: Target): boolean {
   return true;
 }
 
-/** Writes in the place of the selection. */
-export function typeText({ state, dispatch }: Target, text: string): void {
-  dispatch(state.update(state.replaceSelection(text), { userEvent: "input.type", scrollIntoView: true }));
+/** Whoever types the closing signs right in front of the hidden ones ends the format there. */
+function typedOver(state: EditorState): Transaction | null {
+  const { head } = state.selection.main;
+  const line = lookAt(state, head);
+  const text = state.sliceDoc(line.from, line.to);
+  const at = head - line.from;
+  const from = at - /(\**|_*|~*)$/.exec(text.slice(0, at))![0].length;
+  const run = /^(\*+|_+|~+)/.exec(text.slice(from))?.[0] ?? "";
+  // The run has the sign twice now: once hidden and once typed.
+  const size = run.length / 2;
+  const isEnd = ({ start, end, to }: Pair) =>
+    to - end === size && start < line.from + from && end >= line.from + from && to <= line.from + from + run.length;
+  const pair = line.pairs.find(isEnd);
+  if (!pair || line.shown.includes(pair) || !/\S/.test(charBefore(text, from)) || /[*_~]/.test(charBefore(text, from))) return null;
+  const end = line.from + from + size;
+  return state.update({
+    changes: { from: end, to: end + size },
+    selection: { anchor: end },
+    effects: setHeld.of([]),
+    annotations: isRight.of(true),
+    userEvent: "input.type",
+    scrollIntoView: true,
+  });
+}
+
+/** Writes in the place of the selection. Signs that this turns into a format are a step of their own, for Ctrl+Z. */
+export function typeText(target: Target, text: string): void {
+  const kindOf = ({ start }: ShownLine) => start?.kind;
+  const before = kindOf(lookAt(target.state, target.state.selection.main.head));
+  target.dispatch(
+    target.state.update(target.state.replaceSelection(text), { userEvent: "input.type", scrollIntoView: true }),
+  );
+  const over = /[*_~]/.test(text) && typedOver(target.state);
+  if (over) return target.dispatch(over);
+  const { state } = target;
+  const { head } = state.selection.main;
+  const typed = { from: head - text.length, to: head };
+  if (state.sliceDoc(typed.from, head) !== text) return;
+  const line = lookAt(state, head);
+  const isTyped = (from: number, to: number) => from < typed.to && typed.from < to;
+  const pair =
+    /[*_~]/.test(text) &&
+    line.pairs.find((pair) => !line.shown.includes(pair) && (isTyped(pair.from, pair.start) || isTyped(pair.end, pair.to)));
+  const isStart = line.start && kindOf(line) !== before && !showsStart(line) && isTyped(line.from, line.content);
+  if (!pair && !isStart) return;
+  const piece = pair ? { from: pair.from, to: pair.to, isLine: false } : { from: line.from, to: line.to, isLine: true };
+  target.dispatch(state.update({ effects: conceal.of(piece), annotations: isolateHistory.of("full") }));
 }
 
 /** Shows the signs of the formatted text at a place, and selects the word there. */
