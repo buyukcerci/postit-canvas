@@ -387,7 +387,7 @@ fn is_worth_keeping(
         || (last_of_day && now - made < time::Duration::days(30))
 }
 
-fn read_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
+pub fn read_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
     match with_patience(|| fs::read(path)) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),

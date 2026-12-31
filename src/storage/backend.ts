@@ -57,8 +57,8 @@ export interface Backend {
   /** Rejects with a message when the board could not be saved. */
   save(board: BoardFile): Promise<Saved>;
   loadSettings(): Promise<{ settings: Settings; hasTray: boolean }>;
-  /** Rejects with a message when they could not be stored. */
-  saveSettings(settings: Settings): Promise<void>;
+  /** The others stay as they are stored. Rejects with a message when it could not be stored. */
+  changeSettings(change: Partial<Settings>): Promise<void>;
   /** The user clicked the close button. The window stays until the page decides. */
   onClose(handle: () => void): Promise<unknown>;
   /** The user wants to end the app from the tray, maybe while the window is hidden. */
@@ -99,7 +99,7 @@ export const tauriBackend: Backend = {
   load: () => invoke("load_board"),
   save: (board) => invoke("save_board", { board }),
   loadSettings: () => invoke("load_settings"),
-  saveSettings: (settings) => invoke("save_settings", { settings }),
+  changeSettings: (change) => invoke("change_settings", { change }),
   onClose: (handle) =>
     getCurrentWindow().onCloseRequested((event) => {
       event.preventDefault();

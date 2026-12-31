@@ -6,7 +6,7 @@ fn main() {
         "add_photo",
         "save_preview",
         "load_settings",
-        "save_settings",
+        "change_settings",
         "hide_to_tray",
         "show_page",
         "export_board",

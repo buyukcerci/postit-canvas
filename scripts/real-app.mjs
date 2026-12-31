@@ -128,10 +128,6 @@ export async function startApp({ exe, dataDir, hidden = false }) {
   page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
   page.on("pageerror", (error) => errors.push(String(error)));
 
-  // The same as a click on the X of the window.
-  const askToClose = () =>
-    execFileSync("taskkill", ["/PID", String(pid)], { stdio: "ignore" });
-
   /** See window-messages.ps1. */
   const windowMessage = (action, path) => {
     const args = [...scriptArgs, messagesScript, String(pid), action];
@@ -139,6 +135,10 @@ export async function startApp({ exe, dataDir, hidden = false }) {
     if (path) args.push("-Path", path);
     return execFileSync("powershell", args, { encoding: "utf8", windowsHide: true }).trim();
   };
+
+  // The same as a click on the X of the window. "taskkill" would ask any window of the process,
+  // also one that Windows itself has put there for its input methods, and then nothing happens.
+  const askToClose = () => void (hidden ? child.stdin.write("c") : windowMessage("close"));
 
   const waitForEnd = async () => {
     const ended = await Promise.race([exited.then(() => true), sleep(10_000).then(() => false)]);

@@ -110,6 +110,8 @@ function Wait-FileWindow {
 }
 
 switch ($Action) {
+    # WM_CLOSE
+    "close" { Send-Message $main 0x0010 0 0 }
     "is-visible" { [Windows]::IsWindowVisible($main) }
     # The message of the tray-icon crate for its icon, with WM_LBUTTONUP.
     "click-icon" { Send-Message $tray 6002 0 0x0202 }

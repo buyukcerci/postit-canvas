@@ -9,7 +9,7 @@
     "allow-add-photo",
     "allow-save-preview",
     "allow-load-settings",
-    "allow-save-settings",
+    "allow-change-settings",
     "allow-hide-to-tray",
     "allow-show-page",
     "allow-export-board",

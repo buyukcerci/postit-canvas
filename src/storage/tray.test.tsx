@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { App } from "../App";
 import { useApp } from "../state/store";
 import { fakeBackend } from "../test/backend";
-import { openBoard } from "./session";
+import { changeSettings, openBoard } from "./session";
 
 async function start({ trayExplained = true, closeToTray = true, hasTray = true } = {}) {
   const user = userEvent.setup();
@@ -157,4 +157,42 @@ test("settings that cannot be read do not keep the notes from opening", async ()
   expect(useApp.getState().phase.status).toBe("ready");
   await act(() => backend.clickClose());
   expect(backend.closed).toBe(true);
+});
+
+test("a look that is chosen before the settings are loaded leaves the other choices alone", async () => {
+  const backend = fakeBackend();
+  backend.settings = { look: null, closeToTray: false, trayExplained: true };
+  const load = backend.loadSettings;
+  let goOn = () => {};
+  backend.loadSettings = async () => {
+    await new Promise<void>((done) => (goOn = done));
+    return load();
+  };
+  render(<App />);
+  const opened = openBoard(backend);
+  await act(() => changeSettings({ look: "dark" }));
+  const wanted = { look: "dark", closeToTray: false, trayExplained: true };
+  expect(backend.settings).toEqual(wanted);
+  // The file may have been read right before the choice was stored.
+  backend.settings = { ...wanted, look: null };
+  goOn();
+  await act(() => opened);
+  expect(useApp.getState().settings).toEqual(wanted);
+});
+
+test("a setting that is never stored does not keep the app open", async () => {
+  vi.useFakeTimers();
+  try {
+    const backend = fakeBackend();
+    render(<App />);
+    await act(() => openBoard(backend));
+    backend.changeSettings = () => new Promise(() => {});
+    act(() => void changeSettings({ closeToTray: false }));
+    const closing = act(() => backend.clickClose());
+    await vi.advanceTimersByTimeAsync(3000);
+    await closing;
+    expect(backend.closed).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

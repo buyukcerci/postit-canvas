@@ -43,9 +43,9 @@ export function fakeBackend(loaded: Loaded = { status: "ready", board: null, not
     async loadSettings() {
       return { settings: fake.settings, hasTray: fake.hasTray };
     },
-    async saveSettings(settings: Settings) {
+    async changeSettings(change: Partial<Settings>) {
       if (fake.problem) throw fake.problem;
-      fake.settings = settings;
+      fake.settings = { ...fake.settings, ...change };
     },
     async onClose(handle: () => void) {
       close = handle;

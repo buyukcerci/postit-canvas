@@ -19,6 +19,7 @@ use look::Look;
 use photos::{PhotoName, PhotoStore, PreviewSize};
 use picture::Problem;
 use serde::Serialize;
+use serde_json::{Map, Value};
 use settings::{Settings, SettingsFile};
 use storage::{Loaded, Saved, Storage};
 use tauri::async_runtime::{channel, spawn_blocking};
@@ -146,18 +147,24 @@ fn load_settings(file: State<SettingsFile>, has_tray: State<HasTray>) -> LoadedS
     }
 }
 
-/// Remembers the settings and applies the look to the parts of the window outside the page.
+/// Remembers what was chosen and applies the look to the parts of the window outside the page.
 #[tauri::command(async)]
-fn save_settings(
+fn change_settings(
     window: WebviewWindow,
     file: State<SettingsFile>,
-    settings: Settings,
+    change: Map<String, Value>,
 ) -> Result<(), String> {
-    window
-        .set_theme(settings.look.map(Look::theme))
-        .and_then(|()| paint_background(&window, settings.look))
-        .map_err(|error| error.to_string())?;
-    file.write(&settings).map_err(|error| error.to_string())
+    if let Some(look) = change.get("look") {
+        let look: Option<Look> =
+            serde_json::from_value(look.clone()).map_err(|error| error.to_string())?;
+        window
+            .set_theme(look.map(Look::theme))
+            .and_then(|()| paint_background(&window, look))
+            .map_err(|error| error.to_string())?;
+    }
+    file.change(change)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command(async)]
@@ -337,7 +344,7 @@ pub fn run() {
             add_photo,
             save_preview,
             load_settings,
-            save_settings,
+            change_settings,
             hide_to_tray,
             show_page,
             export_board,

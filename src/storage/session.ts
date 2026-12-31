@@ -9,6 +9,8 @@ import { isAddingPhotos, photosAdded } from "./photos";
 
 /** Closing waits this long for a save before the user is asked what to do. */
 const CLOSE_PATIENCE_MS = 5000;
+/** The app does not stay open for a setting. */
+const SETTINGS_PATIENCE_MS = 2000;
 
 export let backend: Backend = tauriBackend;
 let autosave: Autosave | null = null;
@@ -18,6 +20,7 @@ let stopWatching = () => {};
 /** Opens the notes file and keeps it up to date from then on. */
 export async function openBoard(use: Backend = tauriBackend): Promise<void> {
   backend = use;
+  chosenEarly = {};
   await backend.onClose(() => void leave("close"));
   await backend.onQuit(() => void leave("quit"));
   // Whoever shuts down the computer leaves the window first.
@@ -146,20 +149,23 @@ async function hideToTray(): Promise<void> {
 
 /** Ends the app without looking at the notes again. */
 export async function endApp(): Promise<void> {
-  await settingsStored;
+  await Promise.race([settingsStored, new Promise((done) => setTimeout(done, SETTINGS_PATIENCE_MS))]);
   await backend.endApp();
 }
 
 /** One after the other, so that the last choice is the one that stays. */
 let settingsStored: Promise<void> = Promise.resolve();
+/** What was chosen before the settings were loaded. */
+let chosenEarly: Partial<Settings> | null = null;
 
 /** Applies a choice at once. That it could not be stored is no reason to keep the old one. */
 export function changeSettings(change: Partial<Settings>): Promise<void> {
+  if (chosenEarly) chosenEarly = { ...chosenEarly, ...change };
   const settings = { ...useApp.getState().settings, ...change };
   useApp.setState({ settings });
   showLook(settings.look);
   settingsStored = settingsStored
-    .then(() => backend.saveSettings(settings))
+    .then(() => backend.changeSettings(change))
     .catch((error) => {
       const text = `This setting could not be remembered for the next start. ${String(error)}`;
       useApp.setState({ toast: { text, canUndo: false } });
@@ -169,10 +175,12 @@ export function changeSettings(change: Partial<Settings>): Promise<void> {
 
 async function loadSettings(): Promise<void> {
   try {
-    const loaded = await backend.loadSettings();
-    useApp.setState(loaded);
-    showLook(loaded.settings.look);
+    const { settings, hasTray } = await backend.loadSettings();
+    const now = { ...settings, ...chosenEarly };
+    useApp.setState({ settings: now, hasTray });
+    showLook(now.look);
   } catch {
     // The defaults do, and the notes must open in any case.
   }
+  chosenEarly = null;
 }
