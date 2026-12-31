@@ -13,6 +13,8 @@ Developed and tested on Windows; the code avoids Windows-only parts so that macO
 - [Export and import](docs/your-data.md#export): everything in one zip file, as a safe copy or for another computer.
 - [System tray](docs/canvas.md#closing-the-window): the app stays there when you close the window. You can change that, and on Linux closing the window ends the app.
 
+New to the app? [First steps](docs/first-steps.md) takes you through it in about ten minutes.
+
 ## Get it running
 
 You need Node.js 22 or newer, Rust (stable) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system. Then, in the folder of the project:
@@ -36,6 +38,7 @@ The app keeps everything in its data folder, on Windows `%APPDATA%\app.postitcan
 
 | Page | What is in it |
 | --- | --- |
+| [First steps](docs/first-steps.md) | Notes, tags, arrows, groups, search, undo, getting deleted notes back |
 | [Writing notes](docs/writing-notes.md) | Formats, buttons and keys, checklists |
 | [The canvas](docs/canvas.md) | Copy and paste, groups, closing the window |
 | [Photos](docs/photos.md) | Adding pictures, titles, photos on notes, what the camera has written in a picture |

@@ -14,9 +14,29 @@ The app keeps everything in its data folder. On Windows that is `%APPDATA%\app.p
 
 The app keeps older copies of the notes by itself. To go back to one, use "Import an older copy" in the settings.
 
-If the app does not open your notes at all, close it and put the copy in the place of `board.json`. The copies are in the folder `backups`.
-
 If `board.json` is damaged or missing, the app opens the newest good copy and says so.
+
+### If the app does not open your notes at all
+
+When it says that a newer version has saved them, the notes are fine: install the newer version. Otherwise:
+
+1. Click "Try again". Another program may only have been using the file.
+2. If that does not help, close the window. As long as the notes are not open, this ends the app.
+3. **Copy the whole data folder to another place and keep it.** It has the newest notes and all pictures.
+4. In the data folder, rename `board.json`, for example to `old-board.json`.
+5. Start the app. It opens the newest good copy and says so. For an older one, use "Import an older copy".
+
+If it still does not open your notes, close it, rename the folder `backups` too and start it again. It then starts empty.
+
+Your notes are not lost when the app starts empty: the copy of the folder has everything. To get the newest notes back from it:
+
+1. **With the app open**, copy the pictures from its folder `photos` into the one in the data folder.
+2. Keep the app open until the import is through. Otherwise its next start removes these pictures again, because no note needs them yet.
+3. Open the `board.json` of the copy with "Import" in the settings and choose "Replace". "Add" would bring in changed notes a second time.
+
+## Getting back a deleted note or photo
+
+Deleted notes and photos stay in "Recently deleted" for 30 days. After that the app removes them. [First steps](first-steps.md#delete-and-get-back) shows how to restore them.
 
 ## Export
 
@@ -71,7 +91,7 @@ The app keeps a copy of the present notes first, for 30 days, and one Undo takes
 ### Pictures
 
 - Do not rename the pictures: their names are made from their content. A photo whose picture is missing is shown as an empty frame.
-- When the app starts, it removes pictures that nothing needs any more: neither the notes, nor "Recently deleted", nor one of the older copies.
+- When the app starts, it removes pictures that nothing needs any more: neither the notes, nor "Recently deleted", nor one of the older copies, nor a damaged file that it put aside. In the first 30 days after it put one aside, it removes no pictures at all.
 - The small versions of the pictures that the canvas draws are in another folder, `%LOCALAPPDATA%\app.postitcanvas.desktop\previews`. The app makes them again when they are gone.
 
 ### How long older copies stay

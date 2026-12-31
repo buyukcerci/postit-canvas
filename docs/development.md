@@ -20,7 +20,7 @@ This page is about running, testing and building the app from its code.
 
 ## Another data folder
 
-Set `POSTIT_CANVAS_DATA_DIR` to use another folder, for example to try something out without touching [your notes](your-data.md#where-the-notes-are).
+Set `POSTIT_CANVAS_DATA_DIR` to use another folder, for example to try something out without touching [your notes](your-data.md#where-the-notes-are). The small versions of the pictures are then in that folder too.
 
 ## Building on Windows
 
