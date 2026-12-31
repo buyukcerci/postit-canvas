@@ -12,6 +12,7 @@ import { deleteSelection, nudge, select, undo, useApp } from "./state/store";
 import { addFiles } from "./storage/photos";
 import { openBoard } from "./storage/session";
 import { fakeBackend } from "./test/backend";
+import { textField } from "./test/textField";
 import { drag } from "./test/drag";
 
 const board = () => useApp.getState().board;
@@ -148,7 +149,7 @@ test("the button beside New note chooses files", async () => {
 test("a file dropped on a note sticks to it, also while the note is written", async () => {
   await start(putNote(emptyBoard, note("n", 100, 100)));
   fireEvent.doubleClick(nodeOf("n").querySelector(".note-body")!);
-  dropFiles([file("a.jpg")], { x: 200, y: 200 }, screen.getByLabelText("Text"));
+  dropFiles([file("a.jpg")], { x: 200, y: 200 }, textField().content);
   await waitFor(() => expect(photos()).toHaveLength(1));
   expect(photos()[0]!.noteId).toBe("n");
   expect(rectOf(board(), photos()[0]!.id)).toMatchObject({ x: 80 });

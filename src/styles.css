@@ -78,8 +78,7 @@ body,
 }
 
 button,
-input,
-textarea {
+input {
   font: inherit;
   color: inherit;
 }
@@ -412,19 +411,13 @@ h5.text-heading {
   background: var(--tag-hover);
 }
 
-.note.is-editing input,
-.note.is-editing textarea {
+.note.is-editing input {
   width: 100%;
   padding: 0;
   border: 0;
   outline: 0;
   background: transparent;
   cursor: text;
-  resize: none;
-}
-
-.note.is-editing textarea {
-  overflow-y: auto;
 }
 
 .note.is-editing .note-tags {

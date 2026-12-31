@@ -1,5 +1,6 @@
 import { useReactFlow } from "@xyflow/react";
 import { useEffect, useRef, type PointerEvent } from "react";
+import { isField } from "../browser";
 import { rectOf } from "../board/cards";
 import { copyOf } from "../board/copies";
 import { centerOf, union } from "../board/geometry";
@@ -9,10 +10,6 @@ import { paste, selectedItemIds, useApp } from "../state/store";
 import { asText, COPY_TYPE, fromText, readCopy, writeCopy } from "../storage/clipboard";
 import { addFiles } from "../storage/photos";
 import { useCanvasView } from "./useCanvasView";
-
-function isField(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest("input, textarea, [contenteditable]") !== null;
-}
 
 /** In a text field the clipboard belongs to the field, and a dialog lies over the canvas. */
 function isElsewhere({ target }: ClipboardEvent): boolean {

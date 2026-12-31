@@ -48,6 +48,11 @@ globalThis.DOMRect ??= class {
     return this.y + this.height;
   }
 } as unknown as typeof DOMRect;
+// CodeMirror takes jsdom for Safari and works around its flaws with what jsdom does not have.
+Object.defineProperty(navigator, "vendor", { value: "Google Inc." });
+Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+InputEvent.prototype.getTargetRanges ??= () => [];
 HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
   this.open = true;
 };
@@ -58,6 +63,15 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
 HTMLElement.prototype.showPopover ??= function (this: HTMLElement) {
   this.removeAttribute("popover");
 };
+
+// jsdom cannot tell where the cursor is in a shadow tree, so nothing would be typed there.
+window.addEventListener("keypress", (event) => {
+  const target = event.composedPath()[0];
+  if (!(target instanceof HTMLElement) || !target.matches(".cm-content")) return;
+  event.preventDefault();
+  const typed = { inputType: "insertText", data: event.key, bubbles: true, cancelable: true, composed: true };
+  target.dispatchEvent(new InputEvent("beforeinput", typed));
+});
 
 beforeEach(() => {
   delete document.documentElement.dataset.look;

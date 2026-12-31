@@ -589,13 +589,13 @@ export interface Entered {
 /**
  * What Backspace does right after Enter: it takes back all of it, also the signs. The field
  * has to be just as one of these Enters left it. Null when it only does what it always does.
- * With the edit come the Enters that can still be taken back after it.
+ * With the Enter to take back come those that can still be taken back after it.
  */
-export function takeEnterBack(
+export function takeEnterBack<T extends Entered>(
   { text, start, end }: Field,
-  entered: Entered[],
-): { edit: Edit; entered: Entered[] } | null {
-  const isHere = ({ after }: Entered) => start === end && after.start === start && after.text === text;
+  entered: T[],
+): { edit: Edit; taken: T; entered: T[] } | null {
+  const isHere = ({ after }: T) => start === end && after.start === start && after.text === text;
   const last = entered.findLast(isHere);
   if (!last) return null;
   // Deleting never adds a line break. So only an Enter without a new one, like the end of a
@@ -603,7 +603,7 @@ export function takeEnterBack(
   const lines = (field: Field) => field.text.split("\n").length;
   const canStay = lines(last.after) > lines(last.before);
   const rest = canStay ? entered : entered.filter((one) => !isHere(one));
-  return { edit: toText(text, last.before), entered: rest };
+  return { edit: toText(text, last.before), taken: last, entered: rest };
 }
 
 /** The edit that makes one text out of another. All of it is one step, for Ctrl+Z. */

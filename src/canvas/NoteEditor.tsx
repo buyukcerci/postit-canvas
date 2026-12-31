@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { addTags } from "../board/text";
 import type { Note } from "../board/types";
 import { stopEditing, useApp, writeNote, type EditField } from "../state/store";
-import { fieldIsGone, onTextKeyDown, textForNote } from "./textField";
+import { openField, type TextField } from "./textField";
 
 /**
  * The note while it is being written. Every keystroke goes straight to the board, so there is
@@ -10,27 +10,14 @@ import { fieldIsGone, onTextKeyDown, textForNote } from "./textField";
  */
 export function NoteEditor({ note, field }: { note: Note; field: EditField }) {
   const root = useRef<HTMLElement>(null);
-  const body = useApp((state) => state.board.notes[note.id]?.body ?? note.body);
-  const [draft, setDraft] = useState({ text: body, body });
-  // The note can also change from elsewhere, for example with the undo button.
-  const text = draft.body === body ? draft.text : body;
-
-  const onBodyChange = ({ currentTarget: field, nativeEvent }: ChangeEvent<HTMLTextAreaElement>) => {
-    const isHistory = nativeEvent instanceof InputEvent && nativeEvent.inputType.startsWith("history");
-    const body = textForNote(field, text, isHistory);
-    setDraft({ text: field.value, body });
-    writeNote(note.id, { body });
-  };
-
+  const body = useRef<TextField>(null);
   useEffect(() => {
-    const input = root.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-      `[data-field="${field}"]`,
-    );
+    if (field === "body") return;
+    const input = root.current?.querySelector<HTMLInputElement>(`[data-field="${field}"]`);
     if (!input) return;
     input.focus({ preventScroll: true });
     input.setSelectionRange(input.value.length, input.value.length);
   }, [field]);
-  useEffect(() => fieldIsGone, []);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const done = event.key === "Escape" || (event.key === "Enter" && (event.ctrlKey || event.metaKey));
@@ -56,21 +43,35 @@ export function NoteEditor({ note, field }: { note: Note; field: EditField }) {
           if (event.key !== "Enter" || event.ctrlKey || event.metaKey) return;
           if (event.nativeEvent.isComposing) return;
           event.preventDefault();
-          root.current?.querySelector("textarea")?.focus();
+          body.current?.focus();
         }}
       />
-      <textarea
-        className="note-body nodrag"
-        data-field="body"
-        aria-label="Text"
-        placeholder="Write something…"
-        value={text}
-        onChange={onBodyChange}
-        onKeyDown={onTextKeyDown}
-      />
+      <BodyInput note={note} field={body} isFirst={field === "body"} />
       <TagInput note={note} />
     </article>
   );
+}
+
+function BodyInput({ note, field, isFirst }: { note: Note; field: RefObject<TextField | null>; isFirst: boolean }) {
+  const host = useRef<HTMLDivElement>(null);
+  const { id } = note;
+  // The canvas gives the note a moment later than the board has it.
+  const body = useApp((state) => state.board.notes[id]?.body ?? note.body);
+
+  useEffect(() => {
+    const { board } = useApp.getState();
+    field.current = openField(host.current!, board.notes[id]?.body ?? "", (body) => writeNote(id, { body }));
+    return () => field.current?.close();
+  }, [id, field]);
+  // The note can also change from elsewhere, for example with the undo button.
+  useEffect(() => field.current?.show(body), [body, field]);
+  useEffect(() => {
+    if (!isFirst) return;
+    field.current?.focus();
+    field.current?.putCursor(Infinity);
+  }, [isFirst, field]);
+
+  return <div ref={host} className="note-body nodrag" data-field="body" />;
 }
 
 function TagInput({ note }: { note: Note }) {

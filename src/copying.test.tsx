@@ -14,6 +14,7 @@ import { COPY_TYPE } from "./storage/clipboard";
 import { openBoard } from "./storage/session";
 import { fakeBackend } from "./test/backend";
 import { copyFrom, pasteTo } from "./test/clipboard";
+import { textField } from "./test/textField";
 
 const state = useApp.getState;
 const notes = () => Object.values(state().board.notes);
@@ -408,16 +409,22 @@ test("an open note keeps both keys to its fields, and elsewhere its text is copi
   const user = await start(pair());
   const clipboard = copyOfIds("b");
   act(() => startEditing("a", "body"));
-  const field = screen.getByLabelText<HTMLTextAreaElement>("Text");
-  await user.type(field, "text ");
+  const field = textField();
+  await user.keyboard("text ");
   await user.keyboard("{Control>}b{/Control}");
   expect(field.value).toBe("text ****");
-  const before = state().board;
-  expect(copyFrom(field)).toBeNull();
-  expect(pasteTo(clipboard, field)).toBe(false);
-  expect(pasteTo(picture(), field)).toBe(false);
-  expect(state().board).toBe(before);
+  const { notes: old } = state().board;
+  const count = notes().length;
+  expect(copyFrom(field.content)).toBeNull();
+  pasteTo(clipboard, field.content);
+  pasteTo(picture(), field.content);
+  // The field has its own way to paste a text, and no use for a picture.
+  expect(field.value).toBe("text **b**");
+  await user.keyboard("{Control>}z{/Control}");
   expect(field.value).toBe("text ****");
+  expect(notes()).toHaveLength(count);
+  expect(state().board.notes.a).toMatchObject({ ...old.a, updatedAt: expect.any(Number) });
+  const before = state().board;
 
   const copied = copyFrom(document.body)!;
   expect(copied.data["text/plain"]).toBe("a\ntext ");

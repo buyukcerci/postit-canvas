@@ -2,10 +2,10 @@ import { act, createEvent, fireEvent, render, screen } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { App } from "../App";
+import { textField } from "../test/textField";
 import { addNote, startEditing, useApp, writeNote } from "../state/store";
 
 const note = () => Object.values(useApp.getState().board.notes)[0]!;
-const textField = () => screen.getByLabelText<HTMLTextAreaElement>("Text");
 const bar = () => screen.queryByRole("toolbar", { name: "Format" });
 const button = (name: string) => screen.getByRole("button", { name });
 
@@ -30,12 +30,12 @@ test("the bar is there only while the text of a note is being written", async ()
   await user.keyboard("n");
   expect(bar()).toBeNull();
   await user.keyboard("{Enter}");
-  expect(document.activeElement).toBe(textField());
+  expect(document.activeElement).toBe(textField().host);
   expect(bar()).toBeTruthy();
   expect(screen.queryByRole("toolbar", { name: "Selection" })).toBeNull();
   await user.click(screen.getByLabelText("Add a tag"));
   expect(bar()).toBeNull();
-  await user.click(textField());
+  await user.click(textField().content);
   expect(bar()).toBeTruthy();
   await user.keyboard("{Escape}");
   expect(bar()).toBeNull();
@@ -57,7 +57,7 @@ test.each([
   await user.click(button(name));
   expect(note().body).toBe(formatted);
   expect(button(name).getAttribute("aria-pressed")).toBe("true");
-  expect(document.activeElement).toBe(textField());
+  expect(document.activeElement).toBe(textField().host);
   const { value, selectionStart, selectionEnd } = textField();
   expect(value.slice(selectionStart, selectionEnd)).toBe("iki");
   await user.click(button(name));
@@ -82,7 +82,7 @@ test("Ctrl+B and Ctrl+I work on the text, also with the Turkish ı, and nowhere 
   await user.keyboard("{Control>}ı{/Control}");
   expect(note().body).toBe("***ışık***");
   // AltGr counts as Ctrl and Alt and types a letter.
-  fireEvent.keyDown(textField(), { key: "i", ctrlKey: true, altKey: true });
+  fireEvent.keyDown(textField().content, { key: "i", ctrlKey: true, altKey: true });
   expect(note().body).toBe("***ışık***");
   await user.click(screen.getByLabelText("Title"));
   await user.keyboard("{Control>}b{/Control}");
@@ -120,13 +120,13 @@ test("Enter goes on with a list and ends it in an empty item", async () => {
 test("an input method is left alone", async () => {
   const user = userEvent.setup();
   write("- süt");
-  const enter = createEvent.keyDown(textField(), { key: "Enter", isComposing: true });
-  fireEvent(textField(), enter);
+  const enter = createEvent.keyDown(textField().content, { key: "Enter", isComposing: true });
+  fireEvent(textField().content, enter);
   expect(enter.defaultPrevented).toBe(false);
-  fireEvent.compositionStart(textField());
+  fireEvent.compositionStart(textField().content);
   await user.click(button("Bold"));
   expect(note().body).toBe("- süt");
-  fireEvent.compositionEnd(textField());
+  fireEvent.compositionEnd(textField().content);
   await user.click(button("Bold"));
   expect(note().body).toBe("- **süt**");
 });
@@ -145,25 +145,25 @@ test("the canvas makes room for the bar only when no second click can come any m
     // jsdom does not know which element the mouse button is held on.
     const find = Document.prototype.querySelector;
     matches.mockImplementation((selector: string) =>
-      find.call(document, selector === "textarea:active" ? "textarea" : selector),
+      find.call(document, selector === '[data-field="body"]:active' ? '[data-field="body"]' : selector),
     );
-    fireEvent.pointerDown(textField());
-    act(() => textField().focus());
-    fireEvent.pointerUp(textField());
+    fireEvent.pointerDown(textField().content);
+    act(() => textField().view.focus());
+    fireEvent.pointerUp(textField().content);
     pass(300);
     expect(view()).toBe(before);
     // The second click may take its time.
-    fireEvent.pointerDown(textField());
+    fireEvent.pointerDown(textField().content);
     pass(1000);
     expect(view()).toBe(before);
-    fireEvent.pointerUp(textField());
+    fireEvent.pointerUp(textField().content);
     pass(499);
     expect(view()).toBe(before);
     pass(1);
     expect(view()).not.toBe(before);
     const after = view();
-    fireEvent.pointerDown(textField());
-    fireEvent.pointerUp(textField());
+    fireEvent.pointerDown(textField().content);
+    fireEvent.pointerUp(textField().content);
     pass(1000);
     expect(view()).toBe(after);
   } finally {

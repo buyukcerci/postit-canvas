@@ -1,0 +1,34 @@
+/* The text field of an open note. It is a shadow tree, so styles.css does not reach into it. */
+
+.cm-editor {
+  height: 100%;
+}
+
+.cm-editor.cm-focused {
+  outline: 0;
+}
+
+.cm-editor .cm-scroller {
+  overflow: hidden auto;
+  font: inherit;
+  scrollbar-width: thin;
+}
+
+/* The same line breaks as in the closed note. */
+.cm-editor .cm-content {
+  padding: 0;
+  caret-color: auto;
+  tab-size: 8 !important;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  word-break: normal;
+  cursor: text;
+}
+
+.cm-editor .cm-line {
+  padding: 0;
+}
+
+.cm-editor .cm-placeholder {
+  color: var(--paper-ink-soft);
+}

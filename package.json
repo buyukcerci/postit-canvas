@@ -15,6 +15,9 @@
     "test:rust": "cargo test --locked --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.5",
     "@tauri-apps/api": "^2.13.0",
     "@xyflow/react": "^13.1.0",
     "react": "^19.3.1",

@@ -1,3 +1,4 @@
+import { focusedElement } from "../browser";
 import { expireDeleted, useApp, type Leaving } from "../state/store";
 import { emptyBoard } from "../board/types";
 import { showLook } from "../look";
@@ -76,7 +77,7 @@ export function saveNow(): Promise<boolean> {
 export async function leave(how: Leaving, { withoutPhotos = false } = {}): Promise<void> {
   // Lets a field hand over what was typed in it, such as an unfinished tag. It gets the
   // focus back at once, so that a user who returns to the window can go on writing.
-  const field = document.activeElement;
+  const field = focusedElement();
   if (field instanceof HTMLElement) {
     field.blur();
     field.focus({ preventScroll: true });

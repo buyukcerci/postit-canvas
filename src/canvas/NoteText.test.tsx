@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { App } from "../App";
 import { drag } from "../test/drag";
+import { textField } from "../test/textField";
 import { addNote, nudge, select, startEditing, stopEditing, useApp, writeNote } from "../state/store";
 
 const nodeOf = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
@@ -42,7 +43,7 @@ test("showing and opening a note changes nothing", () => {
   const id = showNote(everything);
   const { board, past } = useApp.getState();
   fireEvent.doubleClick(bodyOf(id));
-  expect(screen.getByLabelText<HTMLTextAreaElement>("Text").value).toBe(everything);
+  expect(textField().value).toBe(everything);
   act(stopEditing);
   expect(useApp.getState().board).toBe(board);
   expect(useApp.getState().past).toBe(past);
@@ -133,7 +134,7 @@ test.each([
   render(<App />);
   const id = showNote(body);
   act(() => startEditing(id, "body"));
-  const text = screen.getByLabelText<HTMLTextAreaElement>("Text");
+  const text = textField();
   text.setSelectionRange(cursor, cursor);
   await user.keyboard("{Enter}");
   expect(textOf(id)).toBe(broken);
@@ -149,7 +150,7 @@ test.each([
 
 const openText = (id: string) => {
   act(() => startEditing(id, "body"));
-  return screen.getByLabelText<HTMLTextAreaElement>("Text");
+  return textField();
 };
 
 test("bold goes on after Enter, and a second Enter ends it", async () => {
@@ -263,7 +264,7 @@ test.each([
   render(<App />);
   const id = showNote(body);
   act(() => startEditing(id, "body"));
-  screen.getByLabelText<HTMLTextAreaElement>("Text").setSelectionRange(body.length, body.length);
+  textField().setSelectionRange(body.length, body.length);
   await user.keyboard("{Enter}{Backspace}");
   expect(textOf(id)).toBe(body);
   // Every Enter can be taken back once.

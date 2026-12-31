@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { groupIdOf } from "../board/cards";
+import { isField } from "../browser";
 import { useCanvasView } from "../canvas/useCanvasView";
 import {
   addNote,
@@ -79,10 +80,6 @@ export const mouseTips: [gesture: string, action: string][] = [
   ["Ctrl + click", "Add a note or photo to the selection"],
 ];
 
-function isTyping(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest("input, textarea, [contenteditable]") !== null;
-}
-
 export function useShortcuts(): void {
   const view = useCanvasView();
 
@@ -99,7 +96,7 @@ export function useShortcuts(): void {
     const findAction = (event: KeyboardEvent): (() => void) | undefined => {
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       const command = event.ctrlKey || event.metaKey;
-      const typing = isTyping(event.target);
+      const typing = isField(event.target);
 
       if (command) {
         if (key === "f") return focusSearch;

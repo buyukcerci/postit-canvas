@@ -42,7 +42,7 @@ function Bar({ noteId, formats }: { noteId: string; formats: Format[] }) {
       const hidden = bottom + MARGIN - root.current.getBoundingClientRect().top;
       if (hidden > 0) void flow.setViewport({ x, y: y - hidden, zoom });
     };
-    if (!document.querySelector("textarea:active")) return makeRoom();
+    if (!document.querySelector('[data-field="body"]:active')) return makeRoom();
 
     // Text that moves away under a pressed mouse button would be selected, and between the
     // two clicks of a double-click the second one would meet something else.
