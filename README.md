@@ -6,7 +6,7 @@ Developed and tested on Windows; the code avoids Windows-only parts so that macO
 
 ## What it can do
 
-- [Formatted text](docs/writing-notes.md): headings, bold, italic and struck text, lists and checklists in a note.
+- [Formatted text](docs/writing-notes.md): headings, bold, italic and struck text, lists and checklists in a note, with the finished look already while you write.
 - [Copy and paste](docs/canvas.md#copy-and-paste): notes, photos and the arrows between them, and text to and from other programs.
 - [Groups](docs/canvas.md#groups): collapse a group to a small card and open it again.
 - [Photos](docs/photos.md): put pictures on the canvas or stick them to a note.
@@ -47,4 +47,4 @@ The app keeps everything in its data folder, on Windows `%APPDATA%\app.postitcan
 
 ## Built with
 
-[Tauri 2](https://tauri.app), React and [React Flow](https://reactflow.dev).
+[Tauri 2](https://tauri.app), React, [React Flow](https://reactflow.dev) and [CodeMirror](https://codemirror.net) (MIT licence), the text field of the notes.

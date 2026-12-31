@@ -18,7 +18,7 @@ The copy is what was there at the time of Ctrl+C, also when you change or delete
 
 ### Text to and from other programs
 
-- **From a note to another program:** in Word, for example, a copied note is its title and its text, with the signs of the formats and without the tags. The titles of the photos on it come after the text.
+- **From a note to another program:** in Word, for example, a copied note is its title and its text, with the signs of the formats and without the tags. The titles of the photos on it come after the text. Text that you select and copy in an open note has its signs too.
 - **From another program to the canvas:** the text becomes one note. A first line of up to 80 characters is the title.
 
 When a program gives a text together with a picture of it, as Excel does, the text is pasted.

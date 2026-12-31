@@ -44,7 +44,7 @@ export const shortcuts: [keys: string, action: string][] = [
   ["L", "Connect the two selected notes or photos"],
   ["D", "Switch the selected arrow between directed and undirected"],
   ["R", "Reverse the selected arrow"],
-  ["Ctrl + Z", "Undo"],
+  ["Ctrl + Z", "Undo; right after typing the signs of a format, see them again"],
   ["Ctrl + Y", "Redo"],
   ["Arrow keys", "Move the selected notes and photos"],
   ["Ctrl + A", "Select all notes and photos"],
@@ -66,6 +66,7 @@ export const formats: [signs: string, look: string][] = [
 export const mouseTips: [gesture: string, action: string][] = [
   ["Double-click the canvas", "New note at that place"],
   ["Double-click a note", "Write in it"],
+  ["Double-click formatted text", "While writing: see the signs of this format"],
   ["Click a checklist box", "Tick or untick it"],
   ["Drop pictures on the canvas", "Add photos: JPG, PNG, WebP or GIF"],
   ["Double-click a photo", "See it large, or write its title on the lower border"],

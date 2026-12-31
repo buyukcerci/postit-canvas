@@ -4,9 +4,11 @@ This page is about the text of a note: its formats, the keys for them, and check
 
 [Back to the README](../README.md)
 
+While you write, the text already has its finished look, and the signs of the formats are hidden.
+
 ## The six formats
 
-The formats are written with a few signs of Markdown:
+Use the buttons and keys below, or type a few signs of Markdown:
 
 | Write | To get |
 | --- | --- |
@@ -17,11 +19,13 @@ The formats are written with a few signs of Markdown:
 | `- item` or `* item` | a list |
 | `- [ ] item` and `- [x] item` | a checklist |
 
-Everything else, such as links, HTML and numbered lines, is shown as it was typed. Titles and tags are plain text.
+Typed signs turn into the format as soon as they are complete. Ctrl+Z brings them back.
+
+Everything else, such as links, HTML and numbered lines, stays as you typed it, also single stars as in `*.jpg`. Titles and tags are plain text.
 
 ## Buttons and keys
 
-You do not have to type the signs. While you write the text of a note, a bar at the bottom of the window has a button for each format; a second click takes the format away. Ctrl+B and Ctrl+I do the same for bold and italic.
+While you write the text of a note, a bar at the bottom of the window has a button for each format; a second click takes the format away. Ctrl+B and Ctrl+I do the same for bold and italic.
 
 Without a selection they work on the word at the cursor. At the end of a formatted text they end the format, so that you can write on without it.
 
@@ -32,8 +36,12 @@ Without a selection they work on the word at the cursor. At the end of a formatt
 
 ## Ticking a checklist
 
-Click the box of a checklist item to tick or untick it. The note does not have to be open or selected.
+Click the box of a checklist item to tick or untick it. The note can be open, but it does not have to be, and it need not be selected.
 
 ## When you see the signs
 
-The signs are visible while you write, and the note shows the finished look afterwards. The notes file holds the text with its signs, so nothing changes in it.
+Double-click formatted text in the open note. The word is selected, and the signs of its format appear, only those. There you can change or delete them. They are hidden again as soon as you click or move somewhere else.
+
+In a heading or a list, double-click a word without a format of its own to see the sign at the start of the line.
+
+The notes file always holds the text with its signs. Text that you copy out of an open note has them too.

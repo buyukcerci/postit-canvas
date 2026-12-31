@@ -87,6 +87,7 @@ The app keeps a copy of the present notes first, for 30 days, and one Undo takes
 | `backups\` | Older copies of `board.json` |
 | `board-damaged-….json` | A damaged file that the app found and put aside. It never deletes one |
 | `settings.json` | The settings, such as the light or dark look |
+| `settings-damaged-….json` | Settings that the app could not understand and put aside. It never deletes them |
 
 ### Pictures
 
