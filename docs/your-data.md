@@ -1,8 +1,8 @@
 # Your data
 
-This page says where your notes and photos are, how to go back to an older copy, and how to export and import.
+[Start](../README.md) · [First steps](first-steps.md) · [Writing notes](writing-notes.md) · [The canvas](canvas.md) · [Photos](photos.md) · **Your data** · [Development](development.md)
 
-[Back to the README](../README.md)
+This page says where your notes and photos are, how to go back to an older copy, and how to export and import.
 
 ## Where the notes are
 

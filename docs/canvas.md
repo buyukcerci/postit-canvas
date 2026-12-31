@@ -1,8 +1,8 @@
 # The canvas
 
-This page is about working on the canvas: copying and pasting, groups, and what happens when you close the window.
+[Start](../README.md) · [First steps](first-steps.md) · [Writing notes](writing-notes.md) · **The canvas** · [Photos](photos.md) · [Your data](your-data.md) · [Development](development.md)
 
-[Back to the README](../README.md)
+This page is about working on the canvas: copying and pasting, groups, and what happens when you close the window.
 
 ## Copy and paste
 

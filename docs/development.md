@@ -1,8 +1,8 @@
 # Development
 
-This page is about running, testing and building the app from its code.
+[Start](../README.md) · [First steps](first-steps.md) · [Writing notes](writing-notes.md) · [The canvas](canvas.md) · [Photos](photos.md) · [Your data](your-data.md) · **Development**
 
-[Back to the README](../README.md)
+This page is about running, testing and building the app from its code.
 
 ## What you need
 
@@ -17,6 +17,12 @@ This page is about running, testing and building the app from its code.
 | `npm run tauri dev` | Runs the app and reloads it while you edit |
 | `npm test` | Runs every automated test once: type check, interface tests, Rust tests |
 | `npm run tauri build` | Builds the release app and its installer, on Windows in `src-tauri/target/release/bundle/nsis` |
+
+## Built with
+
+[Tauri 2](https://tauri.app), React, [React Flow](https://reactflow.dev) and [CodeMirror](https://codemirror.net) (MIT licence), the text field of the notes.
+
+The code avoids Windows-only parts so that macOS and Linux can follow.
 
 ## Another data folder
 

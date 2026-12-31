@@ -1,8 +1,8 @@
 # Writing notes
 
-This page is about the text of a note: its formats, the keys for them, and checklists.
+[Start](../README.md) · [First steps](first-steps.md) · **Writing notes** · [The canvas](canvas.md) · [Photos](photos.md) · [Your data](your-data.md) · [Development](development.md)
 
-[Back to the README](../README.md)
+This page is about the text of a note: its formats, the keys for them, and checklists.
 
 While you write, the text already has its finished look, and the signs of the formats are hidden.
 
@@ -40,7 +40,9 @@ Click the box of a checklist item to tick or untick it. The note can be open, bu
 
 ## When you see the signs
 
-Double-click formatted text in the open note. The word is selected, and the signs of its format appear, only those. There you can change or delete them. They are hidden again as soon as you click or move somewhere else.
+Double-click formatted text in the open note. The word is selected, and the signs of its format appear, only those.
+
+There you can change or delete them. They are hidden again as soon as you click or move somewhere else.
 
 In a heading or a list, double-click a word without a format of its own to see the sign at the start of the line.
 

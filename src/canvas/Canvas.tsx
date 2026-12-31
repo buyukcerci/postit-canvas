@@ -49,7 +49,7 @@ interface Drag {
 }
 const noDrag: Drag = { positions: new Map(), groups: new Set() };
 const multiSelectKeys = ["Control", "Meta", "Shift"];
-// The project asks for this link only from commercial users; the credit is in the README.
+// The project asks for this link only from commercial users; the credit is in docs/development.md.
 const proOptions = { hideAttribution: true };
 
 /**

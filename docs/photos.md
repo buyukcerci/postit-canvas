@@ -1,8 +1,8 @@
 # Photos
 
-This page is about pictures on the canvas, and about what is in the files that the app keeps.
+[Start](../README.md) · [First steps](first-steps.md) · [Writing notes](writing-notes.md) · [The canvas](canvas.md) · **Photos** · [Your data](your-data.md) · [Development](development.md)
 
-[Back to the README](../README.md)
+This page is about pictures on the canvas, and about what is in the files that the app keeps.
 
 > **Before you share an export:** pictures keep [the date and often the place](#what-the-camera-has-written) that the camera has written in them.
 

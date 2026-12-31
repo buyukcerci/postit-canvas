@@ -1,8 +1,8 @@
 # First steps
 
-This page takes you through the app in about ten minutes, from the first note to the list of all shortcuts.
+[Start](../README.md) · **First steps** · [Writing notes](writing-notes.md) · [The canvas](canvas.md) · [Photos](photos.md) · [Your data](your-data.md) · [Development](development.md)
 
-[Back to the README](../README.md)
+This page takes you through the app in about ten minutes, from the first note to the list of all shortcuts.
 
 ## Make a note
 
