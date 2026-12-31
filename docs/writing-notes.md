@@ -50,4 +50,6 @@ The notes file always holds the text with its signs. Text that you copy out of a
 
 ## Very long texts
 
-A text of more than 20,000 characters is shown as it was typed, in a box in the note, without formats and boxes to tick. The "Copy" button at the top right of the box copies the whole text. When you make the text shorter, the formats are back as soon as you close the note.
+A text of more than 20,000 characters is shown as it was typed, in a box in the note, without formats and boxes to tick. The buttons and keys for formats do nothing there.
+
+The "Copy" button at the top right of the box copies the whole text. When you make the text shorter, the formats are back as soon as you close the note.

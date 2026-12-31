@@ -8,7 +8,7 @@ This page takes you through the app in about ten minutes, from the first note to
 
 Double-click an empty place on the canvas, press N, or click "+ New note" at the top. Write a title and press Enter to go on with the text. Esc or a click on the canvas ends the writing.
 
-To write in a note again, double-click it. There is no button for saving, the app [saves by itself](your-data.md#where-the-notes-are). [Writing notes](writing-notes.md) shows how to make headings, lists and checklists.
+To write in a note again, double-click the place in its text where you want to go on. There is no button for saving, the app [saves by itself](your-data.md#where-the-notes-are). [Writing notes](writing-notes.md) shows how to make headings, lists and checklists.
 
 ## Look around
 
