@@ -36,3 +36,7 @@ Developed and tested on Windows. There is no ready-made download, so you build t
 - [Photos](docs/photos.md): putting pictures on the canvas or on a note, and what the camera has written in them
 - [Your data](docs/your-data.md): where your notes are, how to go back to an older copy, and export and import in one zip file
 - [Development](docs/development.md): all commands, building on Windows, another data folder, and what the app is built with
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
