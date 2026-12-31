@@ -21,7 +21,7 @@ export const ArrowEdge = memo(function ArrowEdge(props: EdgeProps<CanvasEdge>) {
   return (
     <>
       {/* Wide and invisible, so that the thin line is easy to click. */}
-      <path className="arrow-target" d={picture.line} />
+      <path className="arrow-target" d={picture.way} />
       <ArrowDrawing {...picture} />
     </>
   );

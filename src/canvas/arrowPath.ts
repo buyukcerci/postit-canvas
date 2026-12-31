@@ -222,10 +222,31 @@ function isFree(a: Point, b: Point, boxes: Rect[]): boolean {
   });
 }
 
-/** The line through the points, with round corners. */
-export function drawLine(points: Point[]): string {
+/** A straight or round piece of a line, as a curve from its start to its end that bends towards its corner. */
+type Piece = [start: Point, corner: Point | null, end: Point];
+
+/**
+ * The line through the points, with round corners. At an end with a head it
+ * stops inside the head, because near the tip the line is the wider of the two.
+ */
+export function drawLine(points: Point[], { headAtStart = false, headAtEnd = false } = {}): string {
+  let pieces = piecesOf(points);
+  if (headAtStart) pieces = turnAround(stopInHead(turnAround(pieces), points.toReversed()));
+  if (headAtEnd) pieces = stopInHead(pieces, points);
+  const [first] = pieces;
+  // A line that is no longer than its heads lies under them.
+  if (!first) return `M${points[0]!.x},${points[0]!.y}`;
+  return pieces.reduce(
+    (line, [, corner, end]) =>
+      line + (corner ? `Q${corner.x},${corner.y} ${end.x},${end.y}` : `L${end.x},${end.y}`),
+    `M${first[0].x},${first[0].y}`,
+  );
+}
+
+function piecesOf(points: Point[]): Piece[] {
   const last = points.length - 1;
-  let line = `M${points[0]!.x},${points[0]!.y}`;
+  const pieces: Piece[] = [];
+  let at = points[0]!;
   for (let index = 1; index < last; index++) {
     const [before, corner, after] = [points[index - 1]!, points[index]!, points[index + 1]!];
     // Two corners share the line between them. At the ends the head gets a straight piece.
@@ -238,14 +259,55 @@ export function drawLine(points: Point[]): string {
     );
     const start = towards(corner, before, bend);
     const end = towards(corner, after, bend);
-    line += `L${start.x},${start.y}Q${corner.x},${corner.y} ${end.x},${end.y}`;
+    pieces.push([at, null, start], [start, corner, end]);
+    at = end;
   }
-  return `${line}L${points[last]!.x},${points[last]!.y}`;
+  return [...pieces, [at, null, points[last]!]];
+}
+
+function turnAround(pieces: Piece[]): Piece[] {
+  return pieces.toReversed().map(([start, corner, end]) => [end, corner, start]);
+}
+
+/**
+ * Takes away the end of the line, back to the middle of the head. A line that
+ * comes from the side, where there is little room, ends where it enters the head.
+ */
+function stopInHead(pieces: Piece[], points: Point[]): Piece[] {
+  const [from, tip] = [points.at(-2) ?? points[0]!, points.at(-1)!];
+  const length = distance(from, tip) || 1;
+  const [x, y] = [(from.x - tip.x) / length, (from.y - tip.y) / length];
+  const isInHead = (place: Point) => {
+    const back = (place.x - tip.x) * x + (place.y - tip.y) * y;
+    const aside = Math.abs((place.x - tip.x) * y - (place.y - tip.y) * x);
+    // Half as wide as the head, so that no gap is seen beside the end of the line.
+    return back <= HEAD_LENGTH / 2 && aside <= ((back / HEAD_LENGTH) * HEAD_WIDTH) / 4 + 0.001;
+  };
+  const index = pieces.findLastIndex(([start]) => !isInHead(start));
+  if (index < 0) return [];
+  const piece = pieces[index]!;
+  let [outside, inside] = [0, 1];
+  for (let step = 0; step < 40; step++) {
+    const middle = (outside + inside) / 2;
+    if (isInHead(cutPiece(piece, middle)[2])) inside = middle;
+    else outside = middle;
+  }
+  return [...pieces.slice(0, index), cutPiece(piece, inside)];
+}
+
+/** The first part of a piece, up to a share of it from 0 to 1. */
+function cutPiece([start, corner, end]: Piece, share: number): Piece {
+  if (!corner) return [start, null, between(start, end, share)];
+  const middle = between(start, corner, share);
+  return [start, middle, between(middle, between(corner, end, share), share)];
+}
+
+function between(from: Point, to: Point, share: number): Point {
+  return { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share };
 }
 
 function towards(from: Point, to: Point, length: number): Point {
-  const part = length / (distance(from, to) || 1);
-  return { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part };
+  return between(from, to, length / (distance(from, to) || 1));
 }
 
 /** The triangle at the end of the points. */

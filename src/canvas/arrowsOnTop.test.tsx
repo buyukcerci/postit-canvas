@@ -113,7 +113,7 @@ test("the arrow on the photo is the same one, looks selected with it, and leaves
   const line = () => onPhoto().querySelector(".arrow-line")!.getAttribute("d");
   const edge = () => document.querySelector(".react-flow__edge .arrow-line")!.getAttribute("d");
   expect(line()).toBe(edge());
-  expect(line()).toMatch(/L495,200$/);
+  expect(line()).toMatch(/L488\.5\d*,200$/);
   expect(onPhoto().querySelectorAll(".arrow-head")).toHaveLength(1);
   // The box of the drawing is that of the photo, so nothing of it is seen beside the photo.
   const { width, height } = photoSize(useApp.getState().board.photos.p!);

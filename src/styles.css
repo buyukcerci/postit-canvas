@@ -871,6 +871,7 @@ dialog::backdrop {
   fill: var(--xy-connectionline-stroke);
 }
 
+.react-flow__edge:focus,
 .arrows-on-top .is-selected {
   --xy-edge-stroke: var(--accent);
 }

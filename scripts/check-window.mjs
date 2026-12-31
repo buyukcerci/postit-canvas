@@ -125,7 +125,7 @@ async function dragDot(page, title, to, side = "right") {
 
 /** Where the only arrow is in the window, from 0 at its start to 1 at its end. */
 function placeOnArrow(page, share) {
-  return page.locator(".arrow-line").evaluate((line, share) => {
+  return page.locator(".arrow-target").evaluate((line, share) => {
     const place = line.getPointAtLength(line.getTotalLength() * share);
     const { x, y } = place.matrixTransform(line.getScreenCTM());
     return { x, y };

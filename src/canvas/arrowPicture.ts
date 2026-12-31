@@ -6,6 +6,9 @@ import type { CanvasEdge } from "./edges";
 export interface ArrowPicture {
   /** The corners from its start to its end. */
   points: Point[];
+  /** The whole way, also where a head covers it. */
+  way: string;
+  /** What is seen of the way: it stops inside the heads. */
   line: string;
   heads: string[];
   middle: Point;
@@ -19,5 +22,12 @@ export function pictureOf(data: NonNullable<CanvasEdge["data"]>, from: Rect, to:
   const heads = [];
   if (headAtTo) heads.push(drawHead(points));
   if (headAtFrom) heads.push(drawHead(points.toReversed()));
-  return { points, line: drawLine(points), heads, middle: middleOf(points), count: arrows.length };
+  return {
+    points,
+    way: drawLine(points),
+    line: drawLine(points, { headAtStart: headAtFrom, headAtEnd: headAtTo }),
+    heads,
+    middle: middleOf(points),
+    count: arrows.length,
+  };
 }

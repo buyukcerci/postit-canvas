@@ -192,7 +192,7 @@ test("an arrow keeps the dots it was drawn between", () => {
     select([]);
   });
   const [first, second] = notes();
-  const line = () => document.querySelector(".arrow-line")!.getAttribute("d")!;
+  const line = () => document.querySelector(".arrow-target")!.getAttribute("d")!;
   /** Drags the dot on a side of the first note to a place on the second one. */
   const draw = (side: string, to: { x: number; y: number }) => {
     fireEvent.mouseEnter(nodeOf(first!.id).querySelector(".note-place")!);

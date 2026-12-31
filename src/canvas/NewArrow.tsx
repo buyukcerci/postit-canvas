@@ -34,7 +34,7 @@ export function NewArrow({ fromNode, pointer }: ConnectionLineComponentProps) {
   const points = routeArrow({ rect: from, side }, to);
   return (
     <>
-      <path className="react-flow__connection-path" d={drawLine(points)} />
+      <path className="react-flow__connection-path" d={drawLine(points, { headAtEnd: true })} />
       <path className="arrow-head" d={drawHead(points)} />
     </>
   );
