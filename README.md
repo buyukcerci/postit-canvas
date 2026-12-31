@@ -1,3 +1,5 @@
+<img src="src-tauri/icons/icon.svg" alt="Icon of Postit Canvas" width="96">
+
 # Postit Canvas
 
 [First steps](docs/first-steps.md) · [Writing notes](docs/writing-notes.md) · [The canvas](docs/canvas.md) · [Photos](docs/photos.md) · [Your data](docs/your-data.md) · [Development](docs/development.md)

@@ -32,6 +32,13 @@ Set `POSTIT_CANVAS_DATA_DIR` to use another folder, for example to try something
 
 On Windows the Microsoft linker fails on paths above 260 characters. If the build stops with a linker error, move the project to a shorter path or point `CARGO_TARGET_DIR` at a short folder.
 
+## The icon
+
+The pictures are in `src-tauri/icons`.
+
+- **Never run `tauri icon` on them.** The 16, 20, 24 and 32 pixel pictures in `icon.ico` are drawn separately, and the command would replace them.
+- A build can keep the old icon when only these files have changed. Update the modified time of `src-tauri/build.rs`, and the next build takes the new one.
+
 ## Checking and measuring the real app
 
 These commands work on Windows only.
