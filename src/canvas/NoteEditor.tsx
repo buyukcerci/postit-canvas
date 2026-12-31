@@ -74,8 +74,10 @@ function BodyInput({ note, field, isFirst }: { note: Note; field: RefObject<Text
   useEffect(() => field.current?.show(body), [body, field]);
   useEffect(() => {
     if (!isFirst) return;
+    const { editing } = useApp.getState();
     field.current?.focus();
-    field.current?.putCursor(Infinity);
+    if (editing?.at) field.current?.putCursorAt(editing.at);
+    else field.current?.putCursor(Infinity);
   }, [isFirst, field]);
 
   return <div ref={host} className="note-body nodrag" data-field="body" />;

@@ -369,6 +369,52 @@ check("nothing moves when a note is opened or closed", async ({ open, dataDir })
   }
 });
 
+check("a double click shows the signs of one format, and they go with the cursor", async ({ open }) => {
+  const { page } = await open();
+  await page.mouse.dblclick(500, 300);
+  await page.keyboard.type("Plan");
+  const text = textField(page);
+  await text.click();
+  const body = "- a **bold text** and *more*\nlast word";
+  await text.fill(body);
+  assert.equal(await text.inputValue(), body);
+  assert.equal(await text.seen(), "a bold text and more\nlast word");
+  await page.keyboard.press("Escape");
+
+  /** The middle of a word on the page, in the open or the closed note. */
+  const middleOf = (word) =>
+    page.locator(".note-body").evaluate((body, word) => {
+      const walk = document.createTreeWalker(body.shadowRoot ?? body, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      while (walk.nextNode()) {
+        const at = walk.currentNode.data.indexOf(word);
+        if (at < 0) continue;
+        range.setStart(walk.currentNode, at);
+        range.setEnd(walk.currentNode, at + word.length);
+        const { x, y, width, height } = range.getBoundingClientRect();
+        return [x + width / 2, y + height / 2];
+      }
+    }, word);
+  const selected = () => text.evaluate((field) => field.value.slice(field.selectionStart, field.selectionEnd));
+
+  // The double click that opens the note only puts the cursor there.
+  await page.mouse.dblclick(...(await middleOf("text")));
+  assert.equal(await text.seen(), "a bold text and more\nlast word");
+  const cursor = await text.evaluate((field) => field.selectionStart);
+  assert.ok(Math.abs(cursor - body.indexOf("text") - 2) <= 1, `the cursor is at ${cursor}`);
+  await page.waitForTimeout(700);
+  await page.mouse.dblclick(...(await middleOf("bold")));
+  assert.equal(await text.seen(), "a **bold text** and more\nlast word");
+  assert.equal(await selected(), "bold");
+  // In the field with the signs the arrows work as in any text.
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.type("er");
+  assert.equal(await text.seen(), "a **bolder text** and more\nlast word");
+  await page.waitForTimeout(700);
+  await page.mouse.click(...(await middleOf("last")));
+  assert.equal(await text.seen(), "a bolder text and more\nlast word");
+});
+
 check("input methods, AltGr and dead keys write as they should in formatted text", async ({ open }) => {
   const { page } = await open();
   const cdp = await page.context().newCDPSession(page);

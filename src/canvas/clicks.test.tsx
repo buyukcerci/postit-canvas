@@ -68,6 +68,6 @@ test("a double-click opens one of several, and ticking selects nothing", () => {
   fireEvent.click(title);
   fireEvent.click(title);
   fireEvent.doubleClick(title);
-  expect(useApp.getState().editing).toEqual({ id: "b", field: "title" });
+  expect(useApp.getState().editing).toMatchObject({ id: "b", field: "title" });
   expect(selected()).toEqual(["b"]);
 });

@@ -373,7 +373,7 @@ test("a checklist beside a photo is ticked and the text is written as before", a
   fireEvent.click(screen.getByRole("checkbox", { name: "süt" }));
   expect(board().notes.n!.body).toBe("- [x] süt");
   fireEvent.doubleClick(nodeOf("n").querySelector(".note-body")!);
-  await user.keyboard("!{Escape}");
+  await user.keyboard("{End}!{Escape}");
   expect(board().notes.n!.body).toBe("- [x] süt!");
   expect(board().photos.on).toBe(sample.photos.on);
 });

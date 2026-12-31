@@ -236,7 +236,7 @@ export function Canvas() {
               : target.closest(".note-body")
                 ? "body"
                 : "title";
-            startEditing(node.id, field);
+            startEditing(node.id, field, { x: event.clientX, y: event.clientY });
           }}
           onMoveEnd={(_event, viewport) => saveViewport(viewport)}
           defaultViewport={defaultViewport}

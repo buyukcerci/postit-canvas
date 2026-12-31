@@ -11,6 +11,7 @@ import {
   pressRedo,
   pressUndo,
   selectAll,
+  showSigns,
   textOf,
   typeText,
   writing,
@@ -63,6 +64,7 @@ function open(marked: string) {
     paste: (text: string) => target.dispatch(target.state.update(target.state.replaceSelection(text), { userEvent: "input.paste" })),
     click: (anchor: number, head = anchor) =>
       target.dispatch(target.state.update({ selection: { anchor, head }, userEvent: "select.pointer" })),
+    doubleClick: (place: number) => showSigns(target, place),
     keys: (...keys: string[]) => keys.forEach((key) => commands[key]!(target)),
   };
   return text;
@@ -128,10 +130,25 @@ test.each<[string, string, (text: Text) => void, string, string]>([
   ["typed bold in italic", "|", (t) => t.type("*a **b** c*"), "a b c|", "*a **b** c*"],
   ["typed items", "|", (t) => t.type("- a"), "•a|", "- a"],
   ["a typed checklist", "|", (t) => t.type("- [ ] a"), "☐a|", "- [ ] a"],
+  ["a double click shows the signs", "a **bc** *d*|", (t) => t.doubleClick(5), "a **|bc|** d", "a **bc** *d*"],
+  ["a click in it leaves them", "a **bc** *d*|", (t) => { t.doubleClick(5); t.click(5); }, "a **b|c** d", "a **bc** *d*"],
+  ["a click elsewhere hides them", "a **bc** *d*|", (t) => { t.doubleClick(5); t.click(1); }, "a| bc d", "a **bc** *d*"],
+  ["only the inner signs", "**a *b* c**|", (t) => t.doubleClick(5), "a *|b|* c", "**a *b* c**"],
+  ["all signs around the same text", "a ***b***|", (t) => t.doubleClick(5), "a ***|b|***", "a ***b***"],
+  ["the sign of a heading", "# a b|", (t) => t.doubleClick(2), "# |a| b", "# a b"],
+  ["a word with two looks", "a**b**|", (t) => t.doubleClick(0), "", ""],
 ])("%s", (_, before, act, seen, note) => {
   const text = open(before);
   act(text);
   if (seen) expect([text.seen, text.note]).toEqual([seen, note]);
+});
+
+test("Backspace can delete a shown sign", () => {
+  const text = open("a **bc** d|");
+  text.doubleClick(5);
+  text.click(8);
+  text.keys("Backspace");
+  expect(text.seen).toBe("a **bc*| d");
 });
 
 test("no arrow key seems to do nothing, and all of them get to the end", () => {
@@ -230,7 +247,10 @@ test.each(SEEDS)("whatever is pressed, no letter is lost and no hidden sign come
           text = open(`${text.note}|`);
         }
       } else if (what < 22) typed = ["*", "**", "~~", "_", "- ", "# "][next(6)]!;
-      else typed = " ";
+      else {
+        name = "double click";
+        text.doubleClick(next(raw.length + 1));
+      }
       if (typed !== null) text.type(typed);
       else if (commands[name]) text.keys(name);
       const now = text.seen;

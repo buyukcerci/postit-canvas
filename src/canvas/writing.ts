@@ -220,6 +220,15 @@ function wordEnd(text: string, at: number, dir: 1 | -1): number {
   return at - rest.length;
 }
 
+/** The word at a place, also when a part of it has another format. Null between words. */
+export function wordAt(state: EditorState, place: number): Stretch | null {
+  const { text, places } = visible(state, lookAt(state, place));
+  const at = places.findIndex((one) => one >= place);
+  const before = /[\p{L}\p{M}\p{N}_]*$/u.exec(text.slice(0, at))![0].length;
+  const after = /^[\p{L}\p{M}\p{N}_]*/u.exec(text.slice(at))![0].length;
+  return before + after === 0 ? null : { from: places[at - before]!, to: places[at + after - 1]! + 1 };
+}
+
 // Changes
 
 const shiftSign = <T extends Stretch | null>(sign: T, by: number): T =>
@@ -605,6 +614,23 @@ export function selectAll({ state, dispatch }: Target): boolean {
 /** Writes in the place of the selection. */
 export function typeText({ state, dispatch }: Target, text: string): void {
   dispatch(state.update(state.replaceSelection(text), { userEvent: "input.type", scrollIntoView: true }));
+}
+
+/** Shows the signs of the formatted text at a place, and selects the word there. */
+export function showSigns({ state, dispatch }: Target, place: number): void {
+  const word = wordAt(state, place);
+  if (!word) return;
+  const line = lookAt(state, place);
+  const around = line.pairs.filter((pair) => pair.start <= word.from && word.to <= pair.end);
+  // With a part of the word in it, too.
+  const pair = around.at(-1) ?? line.pairs.find((pair) => pair.from < word.to && word.from < pair.to);
+  const isSigns = (from: number, to: number) => /^[*_~]*$/.test(state.sliceDoc(from, to));
+  const outer = pair && line.pairs.find((one) => one.from <= pair.from && one.to >= pair.to && isSigns(one.from, pair.from) && isSigns(pair.to, one.to));
+  const piece = outer
+    ? { from: outer.from, to: outer.to, isLine: false }
+    : line.start && { from: line.from, to: line.to, isLine: true };
+  const selection = { anchor: Math.max(word.from, piece?.from ?? 0), head: Math.min(word.to, piece?.to ?? Infinity) };
+  dispatch(state.update({ selection, effects: piece ? reveal.of(piece) : [] }));
 }
 
 /** The cursor before a step. CodeMirror knows only roughly where it was after one that is done again. */

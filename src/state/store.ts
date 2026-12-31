@@ -60,6 +60,11 @@ import type { SaveStatus } from "../storage/autosave";
 import type { Loaded, Notice, Settings } from "../storage/backend";
 
 export type EditField = "title" | "body" | "tags" | "name";
+interface Editing {
+  id: string;
+  field: EditField;
+  at?: Point;
+}
 
 /** A board to go back to, and what was done after it. */
 interface Step {
@@ -104,7 +109,7 @@ export interface AppState {
   toast: Toast | null;
   /** Ids of everything that is selected on the canvas. */
   selection: ReadonlySet<string>;
-  editing: { id: string; field: EditField } | null;
+  editing: Editing | null;
   /** The photo that is shown large over the window. */
   largePhoto: string | null;
   /** Goes up when picture files have come in, so that empty frames look for their picture again. */
@@ -293,13 +298,14 @@ export function select(ids: Iterable<string>): void {
 }
 
 /** Opens a note for writing, or the title of a photo or the name of a group. */
-export function startEditing(id: string, field?: EditField): void {
+/** `at` is where a double click was, in the window. */
+export function startEditing(id: string, field?: EditField, at?: Point): void {
   const { board } = get();
   if (!isOnCanvas(board, id)) return;
   const isGroup = Boolean(board.groups[id]);
   set({
     selection: new Set([id]),
-    editing: { id, field: isGroup ? "name" : (field ?? "title") },
+    editing: { id, field: isGroup ? "name" : (field ?? "title"), ...(at && { at }) },
   });
 }
 

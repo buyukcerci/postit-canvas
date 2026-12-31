@@ -4,6 +4,7 @@ import { Direction, EditorView, keymap, placeholder } from "@codemirror/view";
 import { useSyncExternalStore } from "react";
 import { formatsAt, type Format } from "../board/markupEdits";
 import { searchKey } from "../board/text";
+import type { Point } from "../board/types";
 import formattedText from "../formattedText.css?inline";
 import { looks } from "./look";
 import styles from "./textField.css?inline";
@@ -17,6 +18,7 @@ import {
   pressRedo,
   pressUndo,
   selectAll,
+  showSigns,
   textOf,
   typeText,
   writing,
@@ -77,6 +79,11 @@ const extensions = [
     // Files are only for the canvas, see useFiles.ts.
     drop: (event) => hasFiles(event.dataTransfer),
     paste: (event) => !event.clipboardData?.getData("text/plain"),
+    dblclick(event, view) {
+      const place = view.posAtCoords({ x: event.clientX, y: event.clientY });
+      if (place !== null && !(event.target instanceof HTMLInputElement)) showSigns(view, place);
+      return false;
+    },
   }),
   // CodeMirror reads what the input method has written a moment after this event.
   EditorView.domEventObservers({ compositionend: (_, view) => void setTimeout(() => endComposition(view)) }),
@@ -117,6 +124,8 @@ export interface TextField {
   show(body: string): void;
   focus(): void;
   putCursor(place: number): void;
+  /** Puts the cursor to a place in the window. */
+  putCursorAt(point: Point): void;
   /** The element that scrolls the text. */
   scroller: HTMLElement;
   close(): void;
@@ -159,6 +168,8 @@ export function openField(host: HTMLElement, body: string, onChange: (body: stri
     },
     scroller: view.scrollDOM,
     focus: () => view.focus(),
+    putCursorAt: (point) =>
+      view.dispatch({ selection: { anchor: view.posAtCoords(point, false) }, userEvent: "select.pointer" }),
     putCursor: (place) =>
       view.dispatch({
         selection: EditorSelection.cursor(Math.min(place, view.state.doc.length)),
