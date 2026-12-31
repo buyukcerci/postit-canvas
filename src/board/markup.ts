@@ -279,7 +279,7 @@ function append(content: Span[], spans: Span[]): void {
 }
 
 /** Lines of dashes and stars are used to separate, and a sign without text is not finished. */
-function hasText(kind: LineStart["kind"], rest: string): boolean {
+export function hasText(kind: LineStart["kind"], rest: string): boolean {
   return kind === "check" || (kind === "list" ? /[^\s*-]/ : /\S/).test(rest);
 }
 

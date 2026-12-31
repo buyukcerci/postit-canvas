@@ -1,4 +1,3 @@
-import type { SignPair } from "./emptySigns";
 import {
   charAfter,
   charBefore,
@@ -50,12 +49,12 @@ interface Line {
   start: LineStart | null;
 }
 
-interface Stretch {
+export interface Stretch {
   from: number;
   to: number;
 }
 
-interface Change {
+export interface Change {
   at: number;
   remove: number;
   insert: string;
@@ -238,11 +237,22 @@ function pairAround({ pairs, from: cursor }: Part, mark: Mark): Pair | undefined
 
 /** The pairs that the next typed letter would be in. Some of them have nothing in them yet. */
 function pairsOfNextLetter({ text, from: cursor }: Part): Pair[] {
+  return pairsWithLetter(text, cursor).filter((pair) => pair.start <= cursor && cursor <= pair.end);
+}
+
+/** All pairs that there would be in a line with one more letter at the cursor, at their places without it. */
+export function pairsWithLetter(text: string, cursor: number): Pair[] {
   // Between a minus and its number only a digit goes on with the number.
   const typed = /[+\-−]$/.test(text.slice(0, cursor)) && /^\p{N}/u.test(text.slice(cursor)) ? "0" : "x";
-  return readPairs(`${text.slice(0, cursor)}${typed}${text.slice(cursor)}`)
-    .filter((pair) => pair.start <= cursor && cursor < pair.end)
-    .map((pair) => ({ ...pair, end: pair.end - 1, to: pair.to - 1 }));
+  const move = (place: number) => (place > cursor ? place - 1 : place);
+  const line = `${text.slice(0, cursor)}${typed}${text.slice(cursor)}`;
+  return readPairs(line).map(({ mark, from, start, end, to }) => ({
+    mark,
+    from: move(from),
+    start: move(start),
+    end: move(end),
+    to: move(to),
+  }));
 }
 
 /** Whether a pair has nothing but signs in it. */
@@ -255,36 +265,13 @@ function shifted(edit: Edit, by: number): Edit {
   return { from: from + by, to: to + by, insert, start: start + by, end: end + by };
 }
 
-/** The signs of all formats in the lines that the selection is in. */
-export function pairsIn(field: Field): SignPair[] {
-  return linesOf(field).flatMap(({ at, text, start }) => {
-    const by = at + (start?.length ?? 0);
-    return readPairs(text.slice(start?.length ?? 0)).map((pair) => ({
-      open: { from: by + pair.from, to: by + pair.start },
-      close: { from: by + pair.end, to: by + pair.to },
-    }));
-  });
-}
-
-/** The signs around the cursor that have nothing in them but other signs. */
-export function emptySignsAt(field: Field): SignPair | null {
-  const cursor = partAtCursor(field);
-  const pair = pairsOfNextLetter(cursor).find((pair) => isEmpty(cursor, pair));
-  if (!pair) return null;
-  const middle = cursor.at + cursor.from;
-  return {
-    open: { from: cursor.at + pair.from, to: middle },
-    close: { from: middle, to: cursor.at + pair.to },
-  };
-}
-
 /** Emoji count as letters here. Some are made of several, with a joiner between them. */
 function isInWord(char: string): boolean {
   return isWordChar(char) || /[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200d]/u.test(char);
 }
 
 /** Grows the stretch to whole words. */
-function toWords(text: string, { from, to }: Stretch): Stretch {
+export function toWords(text: string, { from, to }: Stretch): Stretch {
   for (let char; (char = charBefore(text, from)) && isInWord(char); ) from -= char.length;
   for (let char; (char = charAfter(text, to)) && isInWord(char); ) to += char.length;
   return { from, to };
@@ -472,7 +459,20 @@ function takeLooseSigns({ from, to }: Stretch, size: number): Change[] {
   return [remove(from - size, from), remove(to, to + size)];
 }
 
+/** In front of the signs of its line the cursor goes to the text first. */
+function moved(field: Field, changes: Change[]): [Field, Change[]] {
+  if (field.start !== field.end) return [field, changes];
+  const place = Math.max(field.start, partAtCursor(field).at);
+  return [{ ...field, start: place, end: place }, changes];
+}
+
 function toggleMark(field: Field, mark: Mark): Edit | null {
+  const found = markChanges(field, mark);
+  return Array.isArray(found) ? toEdit(...moved(field, found)) : found;
+}
+
+/** The changes that a button for bold, italic or struck text makes. An edit when only the cursor gets out or in. */
+export function markChanges(field: Field, mark: Mark): Change[] | Edit | null {
   const inText = (part: Part, changes: Change[]) =>
     changes.map((change) => ({ ...change, at: part.at + change.at }));
 
@@ -482,28 +482,25 @@ function toggleMark(field: Field, mark: Mark): Edit | null {
     if (out) return shifted(out, cursor.at);
     const pair =
       pairAround(cursor, mark) ?? pairsOfNextLetter(cursor).find((pair) => pair.mark === mark);
-    if (pair) return toEdit(field, inText(cursor, withoutSigns(pair)));
+    if (pair) return inText(cursor, withoutSigns(pair));
     const into = wayIn(cursor, mark);
     if (into) return shifted(into, cursor.at);
     const blank = { ...cursor, ...blankAround(cursor) };
     const isBlank = blank.from < blank.to && looseSigns(blank, mark);
     const part = isBlank ? blank : { ...cursor, ...aroundCursor(cursor) };
-    // In front of the signs of its line the cursor goes to the text first.
-    const moved = Math.max(field.start, part.at);
     const loose = looseSigns(part, mark);
     const changes = loose ? takeLooseSigns(part, loose.size) : addMark(part, mark);
-    return toEdit({ ...field, start: moved, end: moved }, inText(part, changes));
+    return inText(part, changes);
   }
 
   const parts = selectedParts(field);
   const isOn = parts.length > 0 && parts.every((part) => hasMark(part, mark));
-  const changes = parts.flatMap((part) => {
+  return parts.flatMap((part) => {
     if (isOn) return inText(part, takeMark(part, mark));
     if (hasMark(part, mark)) return [];
     const loose = parts.length === 1 && looseSigns(part, mark);
     return inText(part, loose ? takeLooseSigns(part, loose.size) : addMark(part, mark));
   });
-  return toEdit(field, changes);
 }
 
 // Headings, lists and checklists

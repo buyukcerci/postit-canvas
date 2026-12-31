@@ -1,0 +1,69 @@
+/* Formatted text. The size of a line stays the same, except in the largest headings.
+   The text field of an open note uses this too, see canvas/textField.ts. */
+
+.text-heading {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+:is(h4, .is-h4).text-heading {
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+:is(h5, .is-h5).text-heading {
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+
+.text-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A long item goes on below its text, not below its sign. */
+.text-item {
+  display: flex;
+}
+
+.text-indent {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  white-space: pre;
+}
+
+/* Bullet and box take the same width and are in the middle of the first line. */
+.text-bullet,
+.text-box {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 3px 6px 0 0;
+}
+
+.text-bullet::before {
+  display: block;
+  width: 5px;
+  height: 5px;
+  margin: 5px 4px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.text-box {
+  accent-color: var(--action);
+  cursor: pointer;
+}
+
+.text-item-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.text-item.is-checked .text-item-content {
+  color: var(--paper-ink-soft);
+}

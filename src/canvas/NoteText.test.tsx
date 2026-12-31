@@ -174,14 +174,14 @@ test.each([
   ["two formats", "{Control>}b{/Control}{Control>}i{/Control}", "a ", "a ******"],
   ["two formats, and one of them ended", "{Control>}bib{/Control}", "a ", "a **"],
   ["Ctrl+B and a text that is deleted again", "{Control>}b{/Control}x{Backspace}", "a ", "a ****"],
-  ["Ctrl+B and Backspace", "{Control>}b{/Control}{Backspace}", "a ", "a "],
+  ["Ctrl+B and Backspace", "{Control>}b{/Control}{Backspace}", "a", "a"],
   ["a split and Delete", "{Control>}b{/Control}xy{ArrowLeft}{Enter}{Delete}", "a **x**\n", "a **x**\n****"],
-  ["a split and Backspace in the first line", "{Control>}b{/Control}xy{ArrowLeft}{Enter}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{Backspace}", "a \n**y**", "a ****\n**y**"],
-  ["typed signs around a letter that is deleted", "**x**{ArrowLeft}{ArrowLeft}{Backspace}", "a ", "a ****"],
+  ["a split and Backspace in the first line", "{Control>}b{/Control}xy{ArrowLeft}{Enter}{ArrowLeft}{Backspace}", "a \n**y**", "a ****\n**y**"],
+  ["typed signs around a letter that is deleted", "**x**{Backspace}", "a ", "a ****"],
   ["Ctrl+B and Backspace after Enter", "{Control>}b{/Control}{Enter}{Backspace}", "a ", "a ****"],
   ["stars that were typed", "****", "a ****", "a ****"],
-  ["bold around stars that were typed", "{Control>}b{/Control}*", "a *****", "a *****"],
-  ["italic in signs that were typed", "****{ArrowLeft}{ArrowLeft}{Control>}i{/Control}", "a ****", "a ******"],
+  ["bold around stars that were typed", "{Control>}b{/Control}*", "a *", "a *****"],
+  ["italic in signs that were typed", "****{ArrowLeft}{ArrowLeft}{Control>}i{/Control}", "a ", "a ******"],
 ])("no empty signs from %s stay in the note", async (_, keys, body, shown) => {
   const user = userEvent.setup();
   render(<App />);
@@ -212,13 +212,13 @@ test.each([
 });
 
 test.each([
-  ["Backspace", "{Control>}b{/Control}{Backspace}x", "a x"],
-  ["Delete", "{Control>}b{/Control}{Delete}x", "a x"],
-  ["Backspace after a letter", "{Control>}b{/Control}y{Backspace}{Backspace}x", "a x"],
-  ["Backspace after a space", "{Control>}b{/Control} {Backspace}x", "a **x**"],
-  ["Backspace in italic", "{Control>}i{/Control}{Backspace}x", "a x"],
-  ["Backspace in two formats", "{Control>}bi{/Control}{Backspace}x", "a x"],
-  ["Backspace in italic between typed signs", "****{ArrowLeft}{ArrowLeft}{Control>}i{/Control}{Backspace}x", "a **x**"],
+  ["Backspace", "{Control>}b{/Control}{Backspace}x", "ax"],
+  ["Delete", "{Control>}b{/Control}{Delete}x", "a **x**"],
+  ["Backspace after a letter", "{Control>}b{/Control}y{Backspace}{Backspace}x", "ax"],
+  ["Backspace after a space", "{Control>}b{/Control} {Backspace}x", "a x"],
+  ["Backspace in italic", "{Control>}i{/Control}{Backspace}x", "ax"],
+  ["Backspace in two formats", "{Control>}bi{/Control}{Backspace}x", "ax"],
+  ["Backspace in italic between typed signs", "****{ArrowLeft}{ArrowLeft}{Control>}i{/Control}{Backspace}x", "ax"],
   ["Backspace between typed signs", "****{ArrowLeft}{ArrowLeft}{Backspace}x", "a *x**"],
 ])("after %s between empty signs none is left alone", async (_, keys, body) => {
   const user = userEvent.setup();

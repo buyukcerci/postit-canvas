@@ -11,6 +11,7 @@
 .cm-editor .cm-scroller {
   overflow: hidden auto;
   font: inherit;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
 }
 
@@ -25,10 +26,33 @@
   cursor: text;
 }
 
+.cm-editor .cm-placeholder {
+  color: var(--paper-ink-soft);
+}
+
+/* Also a line with nothing but hidden signs is as high as the others. */
 .cm-editor .cm-line {
+  min-height: 1lh;
   padding: 0;
 }
 
-.cm-editor .cm-placeholder {
-  color: var(--paper-ink-soft);
+/* CodeMirror puts these beside hidden signs, and a line could be broken there in the middle of a word. */
+.cm-editor .cm-widgetBuffer {
+  position: absolute;
+}
+
+.cm-editor .text-item {
+  display: flex;
+}
+
+/* Where there is no text beside the bullet, the cursor would be in front of it with "flex". */
+.cm-editor .text-item.is-blank {
+  display: block;
+}
+
+.is-blank > .text-indent,
+.is-blank > .text-bullet,
+.is-blank > .text-box {
+  display: inline-block;
+  vertical-align: top;
 }

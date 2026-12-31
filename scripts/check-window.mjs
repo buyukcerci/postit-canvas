@@ -44,6 +44,50 @@ async function expectCount(page, selector, count) {
   assert.equal(await elements.count(), count, selector);
 }
 
+/** The text field of the open note, with the names that a normal text field has. The signs in it are hidden. */
+function textField(page) {
+  const content = page.getByLabel("Text", { exact: true });
+  const handle = () =>
+    content.evaluateHandle((content) => {
+      const view = content.cmTile.root.view;
+      const { scrollDOM } = view;
+      return {
+        view,
+        get value() {
+          return view.state.doc.toString();
+        },
+        set value(insert) {
+          view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert }, selection: { anchor: insert.length } });
+        },
+        get selectionStart() {
+          return view.state.selection.main.from;
+        },
+        get selectionEnd() {
+          return view.state.selection.main.to;
+        },
+        setSelectionRange: (anchor, head) => view.dispatch({ selection: { anchor, head }, userEvent: "select" }),
+        get scrollTop() {
+          return scrollDOM.scrollTop;
+        },
+        set scrollTop(top) {
+          scrollDOM.scrollTop = top;
+        },
+        scrollHeight: scrollDOM.scrollHeight,
+        clientHeight: scrollDOM.clientHeight,
+      };
+    });
+  const evaluate = async (run, arg) => (await handle()).evaluate(run, arg);
+  return {
+    evaluate,
+    inputValue: () => evaluate((field) => field.value),
+    fill: (text) => evaluate((field, text) => void (field.value = text), text),
+    /** What the field shows, without the hidden signs. */
+    seen: () => content.evaluate((content) => [...content.querySelectorAll(".cm-line")].map((line) => line.textContent).join("\n")),
+    click: () => content.click(),
+    boundingBox: () => content.boundingBox(),
+  };
+}
+
 async function addNoteAt(page, x, y, text) {
   await page.mouse.dblclick(x, y);
   await page.keyboard.type(text);
@@ -160,7 +204,7 @@ check("a note is written with the format buttons, and shows the finished look", 
   const { page } = await open();
   const bar = page.getByRole("toolbar", { name: "Format" });
   const button = (name) => bar.getByRole("button", { name, exact: true });
-  const text = page.getByLabel("Text", { exact: true });
+  const text = textField(page);
   const selection = () =>
     text.evaluate((field) => field.value.slice(field.selectionStart, field.selectionEnd));
   const box = (selector) => page.locator(selector).boundingBox();
@@ -204,6 +248,7 @@ check("a note is written with the format buttons, and shows the finished look", 
 
   await page.keyboard.press("Control+End");
   await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+b");
   await button("Checklist").click();
   await page.keyboard.type("süt");
   await page.keyboard.press("Enter");
@@ -227,10 +272,11 @@ check("a note is written with the format buttons, and shows the finished look", 
   assert.match(await text.inputValue(), / ince \*son\*\n\*\*$/);
   await page.keyboard.press("Control+z");
   assert.match(await text.inputValue(), / ince \*son\*$/);
-  // Behind the closing signs the next line is plain.
+  // A second Enter ends it.
   await page.keyboard.press("Control+End");
   await page.keyboard.press("Enter");
-  assert.match(await text.inputValue(), / ince \*son\*\n$/);
+  await page.keyboard.press("Enter");
+  assert.match(await text.inputValue(), / ince \*son\*\n\n$/);
 
   // Italic with quotes, and Enter in an empty format that is in another one.
   await page.keyboard.press("Control+End");
@@ -263,14 +309,139 @@ check("a note is written with the format buttons, and shows the finished look", 
   assert.equal(await page.locator(".note li").innerText(), "süt");
 });
 
+/** Where every character is that can be seen, and the boxes and bullets, from the corner of the note. */
+const placesIn = (page, selector) =>
+  page.locator(selector).evaluate((body) => {
+    const root = body.shadowRoot?.querySelector(".cm-content") ?? body;
+    const places = [];
+    const corner = body.closest(".note").getBoundingClientRect();
+    const add = (name, { x, y, width, height }) => places.push([name, x - corner.x, y - corner.y, width, height].map((value) => (typeof value === "number" ? Math.round(value * 4) / 4 : value)).join(" "));
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (walk.nextNode()) {
+      const { data } = walk.currentNode;
+      for (let at = 0; at < data.length; at++) {
+        if (/\s/.test(data[at])) continue;
+        range.setStart(walk.currentNode, at);
+        range.setEnd(walk.currentNode, at + 1);
+        add(data[at], range.getBoundingClientRect());
+      }
+    }
+    for (const sign of root.querySelectorAll(".text-box, .text-bullet")) add(sign.className.split(" ")[0], sign.getBoundingClientRect());
+    return places;
+  });
+
+check("nothing moves when a note is opened or closed", async ({ open, dataDir }) => {
+  const item = { y: 200, tags: [], groupId: null, createdAt: 1, updatedAt: 1 };
+  const bodies = [
+    "# Büyük başlık that is long enough for two lines\n## Orta **kalın**\n### Küçük\nplain **bold and *both* of them** ~~yok~~ and _more_ text",
+    "- süt\n- **a long item with bold text** that goes on in the next line\n  - [ ] ekmek\n\t- [x] *ışık* ~~that is~~ done and quite long too\n- \n\n\nson  \n",
+    "averyveryverylongword**withboldinthemiddle**ofitthathastobreaksomewhere *.jpg 2**3 a\tb\n" + "**x** *y* ~~z~~ ".repeat(20),
+  ];
+  const notes = bodies.map((body, index) => ({ ...item, id: "n" + index, x: 100 + index * 280, title: "Note " + index, body }));
+  writeFileSync(join(dataDir, "board.json"), JSON.stringify({ version: 1, notes, groups: [], arrows: [], deleted: [] }));
+  const { page } = await open();
+  await note(page, "Note 0").waitFor();
+  for (const look of ["light", "dark"]) {
+    for (const zoom of ["Control+0", "Control+=", "Control+-"]) {
+      await page.mouse.click(600, 700);
+      if (zoom !== "Control+0") for (let press = 0; press < 2; press++) await page.keyboard.press(zoom);
+      else await page.keyboard.press(zoom);
+      await page.waitForTimeout(500);
+      for (let index = 0; index < notes.length; index++) {
+        const body = `.react-flow__node[data-id="n${index}"] .note-body`;
+        const { x, y } = await page.locator(body).boundingBox();
+        // A selected note with a long text has a scroll bar.
+        await page.mouse.click(x + 30, y + 30);
+        await page.waitForTimeout(600);
+        const closed = await placesIn(page, body);
+        await page.mouse.dblclick(x + 30, y + 30);
+        await page.locator(`${body}[data-field]`).waitFor();
+        assert.deepEqual(await placesIn(page, body), closed, `note ${index} at ${zoom} in the ${look} look`);
+        assert.equal(await textField(page).inputValue(), bodies[index]);
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(50);
+        assert.deepEqual(await placesIn(page, body), closed);
+      }
+      await page.keyboard.press("Control+0");
+    }
+    await page.evaluate(() => (document.documentElement.dataset.look = "dark"));
+  }
+});
+
+check("input methods, AltGr and dead keys write as they should in formatted text", async ({ open }) => {
+  const { page } = await open();
+  const cdp = await page.context().newCDPSession(page);
+  await page.mouse.dblclick(500, 300);
+  await page.keyboard.type("Plan");
+  const text = textField(page);
+  await text.click();
+  const compose = async (...steps) => {
+    for (const step of steps) {
+      await cdp.send("Input.imeSetComposition", { text: step, selectionStart: step.length, selectionEnd: step.length });
+      await page.waitForTimeout(30);
+    }
+    await cdp.send("Input.insertText", { text: steps.at(-1) });
+    await page.waitForTimeout(60);
+  };
+  await page.keyboard.type("a ");
+  await page.keyboard.press("Control+b");
+  await compose("に", "にほ", "日本");
+  assert.equal(await text.inputValue(), "a **日本**");
+  await page.keyboard.type("x");
+  await page.keyboard.press("ArrowLeft");
+  await compose("ı", "ığ");
+  assert.equal(await text.inputValue(), "a **日本ığx**");
+  assert.equal(await text.seen(), "a 日本ığx");
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("- ");
+  await compose("^", "ê");
+  assert.equal(await text.inputValue(), "a **日本ığx**\n\n- ê");
+
+  // With AltGr Windows reports Ctrl and Alt.
+  for (const [key, code] of [["#", "Digit3"], ["€", "KeyE"], ["*", "KeyB"], ["i", "KeyI"], ["İ", "Quote"], ["ı", "KeyI"]]) {
+    const modifiers = /[#€*]/.test(key) ? 3 : 0;
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, modifiers, text: key, unmodifiedText: key });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers });
+  }
+  assert.equal(await text.inputValue(), "a **日本ığx**\n\n- ê#€*iİı");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".note strong").innerText(), "日本ığx");
+});
+
+check("a box can be ticked while the note is written", async ({ open, dataDir }) => {
+  const { page, close } = await open();
+  await page.mouse.dblclick(500, 300);
+  await page.keyboard.type("Plan");
+  const text = textField(page);
+  await text.click();
+  await page.keyboard.type("- [ ] süt");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("ekmek");
+  const box = await page.locator(".text-box").first().boundingBox();
+  await page.mouse.click(box.x + 7, box.y + 7);
+  assert.equal(await text.inputValue(), "- [x] süt\n- [ ] ekmek");
+  // The cursor stays where it was.
+  await page.keyboard.type("!");
+  assert.equal(await text.inputValue(), "- [x] süt\n- [ ] ekmek!");
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  assert.equal(await text.inputValue(), "- [ ] süt\n- [ ] ekmek");
+  await page.keyboard.press("Control+y");
+  await close();
+  assert.equal(JSON.parse(readFileSync(join(dataDir, "board.json"), "utf8")).notes[0].body, "- [x] süt\n- [ ] ekmek");
+});
+
 check("Enter in the middle of formatted text keeps both lines formatted, and one Ctrl+Z takes it back", async ({ open }) => {
   const { page } = await open();
   await page.mouse.dblclick(500, 300);
   await page.keyboard.type("Plan");
-  const text = page.getByLabel("Text", { exact: true });
+  const text = textField(page);
   await text.click();
   await page.keyboard.type("- **bir *iki üç***");
-  for (let step = 0; step < 5; step++) await page.keyboard.press("ArrowLeft");
+  for (let step = 0; step < 2; step++) await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Enter");
   const broken = "- **bir *iki*** \n- ***üç***";
   assert.equal(await text.inputValue(), broken);
@@ -288,7 +459,7 @@ check("bold goes on after Enter, a second Enter ends it, and no empty signs stay
   const { page } = await open();
   await page.mouse.dblclick(500, 300);
   await page.keyboard.type("Plan");
-  const text = page.getByLabel("Text", { exact: true });
+  const text = textField(page);
   const value = () => text.inputValue();
   await text.click();
   await page.keyboard.press("Control+b");
@@ -329,7 +500,7 @@ check("bold goes on after Enter, a second Enter ends it, and no empty signs stay
   assert.equal(await value(), "a ****");
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".note-body").innerText(), "a ");
-  await page.waitForFunction(() => !document.querySelector("textarea"));
+  await page.waitForFunction(() => !document.querySelector('[data-field="body"]'));
   await page.waitForTimeout(1500);
   const saved = JSON.parse(readFileSync(join(dataDir, "board.json"), "utf8"));
   assert.equal(saved.notes[0].body, "a ");
@@ -354,11 +525,11 @@ check("bold goes on after Enter, a second Enter ends it, and no empty signs stay
   assert.equal(await text.evaluate((field) => field.selectionStart), 0);
 });
 
-check("no signs are left when formatted text is deleted, and Backspace takes both empty signs", async ({ open }) => {
+check("no signs are left when formatted text is deleted, and Backspace takes empty signs too", async ({ open }) => {
   const { page } = await open();
   await page.mouse.dblclick(500, 300);
   await page.keyboard.type("Plan");
-  const text = page.getByLabel("Text", { exact: true });
+  const text = textField(page);
   const state = () => text.evaluate((field) => [field.value, field.selectionStart, field.selectionEnd]);
   /** What the note shows. Then it is open again. */
   const expectNote = async (body) => {
@@ -376,18 +547,18 @@ check("no signs are left when formatted text is deleted, and Backspace takes bot
   assert.equal((await state())[0], "**a**\n****");
   await expectNote("a\n");
 
-  // Both signs go with one Backspace, and come back with one Ctrl+Z.
+  // Both signs go with one Backspace and the letter before them, and come back with one Ctrl+Z.
   await page.keyboard.type("a ");
   await page.keyboard.press("Control+b");
   await page.keyboard.press("Control+i");
   await page.keyboard.press("Backspace");
-  assert.deepEqual(await state(), ["a ", 2, 2]);
+  assert.deepEqual(await state(), ["a", 1, 1]);
   await page.keyboard.press("Control+z");
   assert.equal((await state())[0], "a ******");
   await page.keyboard.press("Control+y");
   await page.keyboard.type("x");
-  assert.equal((await state())[0], "a x");
-  await expectNote("a x");
+  assert.equal((await state())[0], "ax");
+  await expectNote("ax");
 
   // Words that were made bold earlier, deleted one by one and all at once.
   for (const remove of [["Control+Backspace", "Control+Backspace"], ["Control+Shift+ArrowLeft", "Control+Shift+ArrowLeft", "Delete"]]) {
@@ -459,7 +630,7 @@ check("Backspace right after Enter takes back all of it, and one Ctrl+Z takes th
   const { page } = await open();
   await page.mouse.dblclick(500, 300);
   await page.keyboard.type("Plan");
-  const text = page.getByLabel("Text", { exact: true });
+  const text = textField(page);
   const state = () => text.evaluate((field) => [field.value, field.selectionStart, field.selectionEnd]);
   await text.click();
   for (const [line, broken] of [
@@ -470,7 +641,7 @@ check("Backspace right after Enter takes back all of it, and one Ctrl+Z takes th
     await text.fill("");
     await page.keyboard.type(line);
     const cursor = line.indexOf("two");
-    for (let step = cursor; step < line.length; step++) await page.keyboard.press("ArrowLeft");
+    for (let step = 0; step < 3; step++) await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("Enter");
     const after = [broken, broken.indexOf("two"), broken.indexOf("two")];
     assert.deepEqual(await state(), after);
@@ -483,7 +654,7 @@ check("Backspace right after Enter takes back all of it, and one Ctrl+Z takes th
     // Without an Enter before it, Backspace deletes one letter.
     await page.keyboard.press("End");
     await page.keyboard.press("Backspace");
-    assert.equal((await state())[0], line.slice(0, -1));
+    assert.equal((await state())[0], line.replace(/o(?=\W*$)/, ""));
   }
   // An Enter that ended a list comes back once, and then Backspace gets to the start.
   for (const list of ["- a\n- ", "- a\n- [ ] "]) {
@@ -501,16 +672,19 @@ check("Backspace right after Enter takes back all of it, and one Ctrl+Z takes th
 check("the cursor stays in view in a long list, also after Enter and Ctrl+Z", async ({ open }) => {
   const { page } = await open();
   const bar = page.getByRole("toolbar", { name: "Format" });
-  const text = page.getByLabel("Text", { exact: true });
+  const text = textField(page);
   /** Where the line with the cursor is in the field. No line here is long enough to be wrapped. */
   const cursor = () =>
     text.evaluate((field) => {
-      const height = parseFloat(getComputedStyle(field).lineHeight);
-      const line = field.value.slice(0, field.selectionEnd).split("\n").length - 1;
-      const top = line * height - field.scrollTop;
-      return { line, top, bottom: top + height, field: field.clientHeight, scroll: field.scrollTop };
+      const { state, scrollDOM, contentDOM } = field.view;
+      const line = state.doc.lineAt(field.selectionEnd).number - 1;
+      const { top, height } = contentDOM.querySelectorAll(".cm-line")[line].getBoundingClientRect();
+      const y = top - scrollDOM.getBoundingClientRect().top;
+      return { line, top: y, bottom: y + height, field: field.clientHeight, scroll: field.scrollTop };
     });
   const expectCursor = async (inView, when) => {
+    // The field scrolls when the page is drawn.
+    await page.waitForTimeout(50);
     const place = await cursor();
     const isInView = place.top > -2 && place.bottom < place.field + 2;
     assert.equal(isInView, inView, `${when}: ${JSON.stringify(place)}`);
@@ -561,7 +735,9 @@ check("the cursor stays in view in a long list, also after Enter and Ctrl+Z", as
       await goTo(line, scroll);
       await expectCursor(false, `before ${name}`);
       await bar.getByRole("button", { name, exact: true }).click();
-      assert.equal((await cursor()).scroll, scroll, `${name} leaves the scroll position alone`);
+      // A heading is higher, and the lines below it stay where they are.
+      const moved = (await cursor()).scroll - scroll;
+      assert.ok(name === "Heading" ? Math.abs(moved) < 4 : moved === 0, `${name} leaves the scroll position alone`);
       await page.keyboard.press("Control+z");
       await expectCursor(true, `after Ctrl+Z of ${name}`);
     }
@@ -570,7 +746,10 @@ check("the cursor stays in view in a long list, also after Enter and Ctrl+Z", as
   // With items of several lines, typing tells whether the cursor was in view: it scrolls if not.
   await page.keyboard.press("Control+a");
   await page.keyboard.press("Delete");
-  const scroll = () => text.evaluate((field) => field.scrollTop);
+  const scroll = async () => {
+    await page.waitForTimeout(50);
+    return text.evaluate((field) => field.scrollTop);
+  };
   for (let item = 0; item < 6; item++) {
     const words = `${item ? "" : "- [ ] "}item ${item} with a text that is far too long for a single line of the note`;
     await page.keyboard.type(words);
@@ -653,7 +832,7 @@ check("checklists are ticked on the canvas, at every zoom level", async ({ open,
   assert.deepEqual(await isTicked(), [false, true]);
   await clickBox(0);
   await page.getByText("ışık").dblclick();
-  assert.equal(await page.getByLabel("Text", { exact: true }).inputValue(), body.replace("[ ]", "[x]"));
+  assert.equal(await textField(page).inputValue(), body.replace("[ ]", "[x]"));
   await close();
   const saved = JSON.parse(readFileSync(join(dataDir, "board.json"), "utf8"));
   assert.equal(saved.version, 3);
@@ -1878,7 +2057,7 @@ check("in an open note both keys belong to the field, and elsewhere its text is 
   const { page } = await open();
   await page.mouse.dblclick(500, 300);
   await page.keyboard.type("Plan");
-  const text = page.getByLabel("Text", { exact: true });
+  const text = textField(page);
   await text.click();
   await page.keyboard.type("milk ");
   await page.keyboard.press("Control+b");

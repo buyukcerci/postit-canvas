@@ -1,8 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { readBody, readLineStart, readPairs, type Span } from "./markup";
-import { withoutEmpty } from "./emptySigns";
+import { asOld, settle, waitingPairs } from "./hiddenSigns";
 import {
-  emptySignsAt,
   enterKey,
   formatsAt,
   takeEnterBack,
@@ -322,8 +321,11 @@ test("Ctrl+I, any text and Ctrl+I never leave more stars than the first press wr
 
 /** Signs with nothing in them wait for the next letter, and are not in the note until then. */
 const shownText = (now: Field) => {
-  const signs = now.start === now.end && emptySignsAt(now);
-  return signs ? withoutEmpty(now.text, [signs]) : now.text;
+  if (now.start !== now.end) return now.text;
+  const at = now.text.lastIndexOf("\n", now.start - 1) + 1;
+  const waiting = waitingPairs(now.text.slice(at).split("\n", 1)[0]!, at, now.start);
+  const empty = waiting.filter(({ start, end }) => /^[*_~]*$/.test(now.text.slice(start, end)));
+  return settle(now.text, null, empty.map((pair) => asOld(now.text, pair))).text;
 };
 
 test("Enter changes only signs, spaces and line breaks, and adds only the signs of what goes on", () => {

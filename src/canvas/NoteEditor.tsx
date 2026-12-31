@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { addTags } from "../board/text";
 import type { Note } from "../board/types";
 import { stopEditing, useApp, writeNote, type EditField } from "../state/store";
+import { keepScroll } from "./keepScroll";
 import { openField, type TextField } from "./textField";
 
 /**
@@ -58,10 +59,16 @@ function BodyInput({ note, field, isFirst }: { note: Note; field: RefObject<Text
   // The canvas gives the note a moment later than the board has it.
   const body = useApp((state) => state.board.notes[id]?.body ?? note.body);
 
-  useEffect(() => {
+  // In a layout effect the field is still on the page when it is closed, and knows how far it was scrolled.
+  useLayoutEffect(() => {
     const { board } = useApp.getState();
-    field.current = openField(host.current!, board.notes[id]?.body ?? "", (body) => writeNote(id, { body }));
-    return () => field.current?.close();
+    const opened = openField(host.current!, board.notes[id]?.body ?? "", (body) => writeNote(id, { body }));
+    field.current = opened;
+    const leave = keepScroll(id, opened.scroller);
+    return () => {
+      leave();
+      opened.close();
+    };
   }, [id, field]);
   // The note can also change from elsewhere, for example with the undo button.
   useEffect(() => field.current?.show(body), [body, field]);

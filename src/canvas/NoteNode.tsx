@@ -1,15 +1,18 @@
 import type { NodeProps } from "@xyflow/react";
-import { memo, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { NoteEditor } from "./NoteEditor";
 import { NoteText } from "./NoteText";
 import { Anchor } from "./Anchor";
 import { CoveredArrows } from "./CoveredArrows";
 import { Dots } from "./Dots";
+import { keepScroll } from "./keepScroll";
 import type { NoteNodeType } from "./nodes";
 
 export const NoteNode = memo(function NoteNode(props: NodeProps<NoteNodeType>) {
   const { data, selected } = props;
   const { note, editing, isTarget } = data;
+  const { id } = note;
+  const body = useCallback((element: HTMLElement | null) => (element ? keepScroll(id, element) : undefined), [id]);
   const [hovered, setHovered] = useState(false);
   // The editor replaces the element, and then the browser never says that the mouse has left it.
   useEffect(() => setHovered(false), [editing]);
@@ -34,7 +37,7 @@ export const NoteNode = memo(function NoteNode(props: NodeProps<NoteNodeType>) {
           {note.title.trim() || "Untitled"}
         </h3>
         {/* The wheel scrolls the text of a selected note and zooms the canvas otherwise. */}
-        <div className={selected ? "note-body nowheel" : "note-body"}>
+        <div ref={body} className={selected ? "note-body nowheel" : "note-body"}>
           <NoteText id={note.id} body={note.body} />
         </div>
         {note.tags.length > 0 && (
