@@ -188,16 +188,27 @@ export function step(state: EditorState, from: number, dir: 1 | -1, unit: "chara
   const line = lookAt(state, from);
   const place = skip(line, from, dir);
   if (place === (dir > 0 ? line.to : line.from)) return Math.min(state.doc.length, Math.max(0, place + dir));
-  const seen = visible(state, line);
-  const at = seen.places.findIndex((one) => one >= place);
-  const next = unit === "word" ? wordEnd(seen.text, at, dir) : findClusterBreak(seen.text, at, dir > 0);
-  if (dir < 0) return seen.places[next]!;
+  const { text, placeOf, indexOf } = visible(state, line);
+  const at = indexOf(place);
+  const next = unit === "word" ? wordEnd(text, at, dir) : findClusterBreak(text, at, dir > 0);
+  if (dir < 0) return placeOf(next);
   // Right behind the last character that was passed, and before the signs there.
-  return next === 0 ? line.from : seen.places[next - 1]! + 1;
+  return next === 0 ? line.from : placeOf(next - 1) + 1;
 }
 
-/** The text of a line that can be seen, and where each of its characters is. The end is there too. */
-function visible(state: EditorState, line: ShownLine): { text: string; places: number[] } {
+interface Visible {
+  text: string;
+  /** Where a character of it is in the note, and the other way round. The end counts as one. */
+  placeOf: (index: number) => number;
+  indexOf: (place: number) => number;
+}
+
+/** The text of a line that can be seen. */
+function visible(state: EditorState, line: ShownLine): Visible {
+  if (line.hidden.length === 0) {
+    const text = state.sliceDoc(line.from, line.to);
+    return { text, placeOf: (index) => line.from + index, indexOf: (place) => place - line.from };
+  }
   let text = "";
   const places: number[] = [];
   let read = line.from;
@@ -207,7 +218,18 @@ function visible(state: EditorState, line: ShownLine): { text: string; places: n
     read = Math.max(read, to);
   }
   places.push(line.to);
-  return { text, places };
+  return { text, placeOf: (index) => places[index]!, indexOf: (place) => places.findIndex((one) => one >= place) };
+}
+
+/** Longer words are taken in pieces. */
+const MAX_WORD = 1000;
+
+/** Where the piece of a word before or behind a place ends, never in the middle of a character. */
+function farthest(text: string, at: number, dir: 1 | -1): number {
+  const end = at + dir * MAX_WORD;
+  if (end <= 0 || end >= text.length) return dir > 0 ? text.length : 0;
+  const between = findClusterBreak(text, end, dir < 0);
+  return (between - at) * dir > 0 ? between : findClusterBreak(text, at, dir > 0);
 }
 
 /** As in other text fields of Windows: forward to the start of the next word, back to the start of this one. */
@@ -216,17 +238,17 @@ function wordEnd(text: string, at: number, dir: 1 | -1): number {
     const rest = /^(?:[\p{L}\p{M}\p{N}_]+|[^\p{L}\p{M}\p{N}_\s]+|)\s*/u.exec(text.slice(at))![0];
     return at + rest.length;
   }
-  const [rest] = /(?:[\p{L}\p{M}\p{N}_]+|[^\p{L}\p{M}\p{N}_\s]+|)\s*$/u.exec(text.slice(0, at))!;
+  const [rest] = /(?:[\p{L}\p{M}\p{N}_]+|[^\p{L}\p{M}\p{N}_\s]+|)\s*$/u.exec(text.slice(farthest(text, at, -1), at))!;
   return at - rest.length;
 }
 
 /** The word at a place, also when a part of it has another format. Null between words. */
 export function wordAt(state: EditorState, place: number): Stretch | null {
-  const { text, places } = visible(state, lookAt(state, place));
-  const at = places.findIndex((one) => one >= place);
-  const before = /[\p{L}\p{M}\p{N}_]*$/u.exec(text.slice(0, at))![0].length;
-  const after = /^[\p{L}\p{M}\p{N}_]*/u.exec(text.slice(at))![0].length;
-  return before + after === 0 ? null : { from: places[at - before]!, to: places[at + after - 1]! + 1 };
+  const { text, placeOf, indexOf } = visible(state, lookAt(state, place));
+  const at = indexOf(place);
+  const before = /[\p{L}\p{M}\p{N}_]*$/u.exec(text.slice(farthest(text, at, -1), at))![0].length;
+  const after = /^[\p{L}\p{M}\p{N}_]*/u.exec(text.slice(at, farthest(text, at, 1)))![0].length;
+  return before + after === 0 ? null : { from: placeOf(at - before), to: placeOf(at + after - 1) + 1 };
 }
 
 // Changes
@@ -287,6 +309,7 @@ function pairsAfter(tr: Transaction): { old: OldPair[]; starts: Stretch[]; from:
       if (start) starts.push(start);
       include(start);
     }
+    const text = startState.sliceDoc(line.from, line.to);
     for (const pair of line.pairs) {
       const open = moveSign({ from: pair.from, to: pair.start }, changes);
       const close = moveSign({ from: pair.end, to: pair.to }, changes);
@@ -294,7 +317,7 @@ function pairsAfter(tr: Transaction): { old: OldPair[]; starts: Stretch[]; from:
       if ((!open && !close) || (line.shown.includes(pair) && !(open && close))) continue;
       include(open);
       include(close);
-      const { mark, signs } = asOld(startState.sliceDoc(line.from, line.to), shiftPair(pair, -line.from));
+      const { mark, signs } = asOld(text, shiftPair(pair, -line.from));
       const [openAt, closeAt] = [changes.mapPos(pair.start, 1), changes.mapPos(pair.end, 1)];
       old.push({ mark, signs, open, close, openAt, closeAt });
     }
@@ -403,6 +426,47 @@ export function endComposition({ state, dispatch }: Target): void {
 /** The text for the note: as it would be if the cursor was somewhere else. */
 export function textOf(state: EditorState): string {
   return state.field(held).length === 0 ? state.doc.toString() : tidyText(state).text;
+}
+
+/** The selected text with the signs of its formats, also when only a part of a formatted text is selected. */
+export function markedText(state: EditorState): string {
+  const { from, to } = state.selection.main;
+  const texts: string[] = [];
+  for (let at = from; at <= to; ) {
+    const line = lookAt(state, at);
+    const start = Math.max(at, Math.min(line.content, to));
+    const end = Math.min(to, line.to);
+    // The signs at the start belong to the whole line.
+    const isWhole = to >= line.to && skip(line, at, -1) <= line.content;
+    const signs = isWhole ? state.sliceDoc(line.from, line.content) : at < start ? state.sliceDoc(at, start) : "";
+    const around = line.pairs.filter((pair) => pair.start < end && pair.end > start);
+    const openings = around.filter((pair) => pair.from < start);
+    const closings = around.filter((pair) => pair.to > end).toReversed();
+    const cut = openings.length + closings.length > 0;
+    const text =
+      openings.map((pair) => state.sliceDoc(pair.from, pair.start)).join("") +
+      state.sliceDoc(start, end) +
+      closings.map((pair) => state.sliceDoc(pair.end, pair.to)).join("");
+    texts.push(signs + (cut ? withSignsAtWords(text, openings, closings, end - start) : text));
+    at = line.to + 1;
+  }
+  return texts.join("\n");
+}
+
+/** In a part of a formatted text there can be a space beside a sign, and then it is none. */
+function withSignsAtWords(text: string, openings: Pair[], closings: Pair[], length: number): string {
+  const first = openings.reduce((size, pair) => size + pair.start - pair.from, 0);
+  let [open, close] = [0, first + length];
+  const ends = new Map<Pair, Stretch>();
+  for (const pair of closings) ends.set(pair, { from: close, to: (close += pair.to - pair.end) });
+  const old = openings.flatMap((pair): OldPair[] => {
+    const from = open;
+    open += pair.start - pair.from;
+    const end = ends.get(pair);
+    if (!end) return [];
+    return [asOld(text, { mark: pair.mark, from, start: open, end: end.from, to: end.to })];
+  });
+  return settle(text, null, old).text;
 }
 
 // Keys

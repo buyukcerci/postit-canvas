@@ -81,6 +81,18 @@ test("typed signs turn into the format, and Ctrl+Z shows them again", () => {
   expect(text.lines()[0]!.textContent).toBe("a");
 });
 
+test("copied text has its signs, and pasted signs give their formats", () => {
+  const text = open("- **bir iki** üç");
+  text.field.setSelectionRange(8, 11);
+  expect(text.clipboard("copy")).toBe("**iki**");
+  expect(text.clipboard("cut")).toBe("**iki**");
+  expect(text.note()).toBe("- **bir**  üç");
+  text.press("a", true);
+  text.clipboard("paste", "~~x~~\ny");
+  expect(text.note()).toBe("~~x~~\ny");
+  expect(text.lines()[0]!.querySelector("s")!.textContent).toBe("x");
+});
+
 test("with nothing selected the clipboard stays as it is", () => {
   const text = open("süt");
   expect([text.clipboard("copy"), text.clipboard("cut"), text.note()]).toEqual(["", "", "süt"]);
@@ -92,6 +104,15 @@ test("a format without a text is not in the note, and nothing of it is seen", ()
   expect([text.field.value, text.note(), text.lines()[0]!.textContent]).toEqual(["a ****", "a ", "a "]);
   text.press("ArrowLeft");
   expect(text.field.value).toBe("a ");
+});
+
+test("three clicks select a line without its line break", () => {
+  const text = open("bir iki\n- üç");
+  text.field.setSelectionRange(0, 8);
+  text.field.content.dispatchEvent(new MouseEvent("click", { detail: 3, bubbles: true }));
+  expect([text.field.selectionStart, text.field.selectionEnd]).toEqual([0, 7]);
+  text.write("x");
+  expect(text.note()).toBe("x\n- üç");
 });
 
 test("the page shows what the text says, whatever is pressed", () => {

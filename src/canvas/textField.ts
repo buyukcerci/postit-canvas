@@ -10,6 +10,7 @@ import { looks } from "./look";
 import styles from "./textField.css?inline";
 import {
   endComposition,
+  markedText,
   pressArrow,
   pressBackspace,
   pressDelete,
@@ -55,6 +56,15 @@ const arrow = (side: 1 | -1, unit: "character" | "word", isExtending = false) =>
   return pressArrow(isLeftToRight ? side : side === 1 ? -1 : 1, unit, isExtending)(view);
 };
 
+/** From a selection, CodeMirror would only go to its end. */
+const fromSelection = (isDown: boolean) => (view: EditorView) => {
+  const { main } = view.state.selection;
+  if (main.empty) return false;
+  const start = EditorSelection.cursor(isDown ? main.to : main.from);
+  view.dispatch({ selection: view.moveVertically(start, isDown), scrollIntoView: true, userEvent: "select" });
+  return true;
+};
+
 const listeners = new Set<() => void>();
 const tellListeners = () => listeners.forEach((listener) => listener());
 
@@ -84,9 +94,17 @@ const extensions = [
       if (place !== null && !(event.target instanceof HTMLInputElement)) showSigns(view, place);
       return false;
     },
+    click(event, view) {
+      const { from, to } = view.state.selection.main;
+      // The line break is selected too, and whoever types then would pull up the next line, without its bullet.
+      const isLine = event.detail >= 3 && from < to && view.state.doc.lineAt(to).from === to;
+      if (isLine) view.dispatch({ selection: { anchor: from, head: to - 1 }, userEvent: "select.pointer" });
+      return false;
+    },
   }),
   // CodeMirror reads what the input method has written a moment after this event.
   EditorView.domEventObservers({ compositionend: (_, view) => void setTimeout(() => endComposition(view)) }),
+  EditorView.clipboardOutputFilter.of((_, state) => markedText(state)),
   keymap.of([
     { any: pressKey },
     { key: "Enter", run: pressEnter, shift: pressEnter },
@@ -98,6 +116,8 @@ const extensions = [
     { key: "ArrowRight", run: arrow(1, "character"), shift: arrow(1, "character", true) },
     { key: "Mod-ArrowLeft", run: arrow(-1, "word"), shift: arrow(-1, "word", true) },
     { key: "Mod-ArrowRight", run: arrow(1, "word"), shift: arrow(1, "word", true) },
+    { key: "ArrowUp", run: fromSelection(false) },
+    { key: "ArrowDown", run: fromSelection(true) },
     { key: "Mod-a", run: selectAll },
     { key: "Mod-z", run: pressUndo, shift: pressRedo },
     { key: "Mod-y", run: pressRedo },
@@ -157,6 +177,8 @@ export function openField(host: HTMLElement, body: string, onChange: (body: stri
       ],
     });
   const view = new EditorView({ state: stateOf(body), parent: root, root });
+  // The browser gives it the keyboard after a click on the scroll bar, and when the field itself gets it.
+  view.scrollDOM.addEventListener("focus", () => view.focus());
   fields.set(host, view);
   return {
     show(body) {

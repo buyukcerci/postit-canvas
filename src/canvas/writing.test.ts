@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { readBody, type Span } from "../board/markup";
 import {
   lookAt,
+  markedText,
   pressArrow,
   pressBackspace,
   pressDelete,
@@ -156,6 +157,19 @@ test("Backspace can delete a shown sign", () => {
   expect(text.seen).toBe("a **bc*| d");
 });
 
+test.each([
+  ["a **|bc|** d", "**bc**"],
+  ["a **b|c** d|", "**c** d"],
+  ["**|one |two**", "**one** "],
+  ["- |a\n- b|", "- a\n- b"],
+  ["- |a|b", "a"],
+  ["|a **b**|", "a **b**"],
+  ["***|a|b***", "***a***"],
+])("what is copied from %j has its signs", (marked, copied) => {
+  const { target } = open(marked);
+  expect(markedText(target.state)).toBe(copied);
+});
+
 test("no arrow key seems to do nothing, and all of them get to the end", () => {
   const body = "# a *b*\n- **c** ~~d *e*~~f\n\n***g*** h\n  - [ ] **i**\n**j**";
   for (const [key, start] of [["Right", 0], ["Left", body.length]] as const) {
@@ -280,4 +294,91 @@ test.each(SEEDS)("whatever is pressed, no letter is lost and no hidden sign come
     }
   }
   expect(keys).toBe(SEQUENCES * 30);
+});
+
+const sentence = "Lorem **ipsum** dolor sit amet, *consectetur* adipiscing elit sed do eiusmod ";
+const inOneLine = (size: number) => sentence.repeat(Math.ceil(size / sentence.length));
+
+// The limits are far above the usual times. They are for a time that grows with the square of the length.
+test.each([
+  ["a line with as many signs as can be hidden", inOneLine(19_900), "x **a** "],
+  ["a line of nothing but signs", "*a* ".repeat(4_900), "x **a** "],
+  ["many lines", (sentence + "\n").repeat(13_000), "x **a** "],
+])("writing in %s takes no time", (_name, body, typed) => {
+  const text = open(body.slice(0, 40) + "|" + body.slice(40));
+  const start = performance.now();
+  text.type(typed);
+  text.keys("Ctrl+B", "Left", "Ctrl+Left", "Ctrl+Backspace", "Delete", "Enter", "Backspace", "Ctrl+Z", "Ctrl+Y");
+  text.click(text.raw.length);
+  text.keys("Ctrl+Left", "Ctrl+Backspace");
+  text.doubleClick(30);
+  text.type(typed);
+  text.keys("Ctrl+A");
+  markedText(text.target.state);
+  expect(performance.now() - start).toBeLessThan(20_000);
+}, 60_000);
+
+// One key can put thousands of pairs wrong, one after the other. Each of these took 10 to 40 seconds
+// when the line was read again for every one of them, and now it is one or two at most.
+test.each<[string, string, string, number, (text: Text) => void]>([
+  ["a typed sign takes the signs of all pairs", "", "a**b**", 0, (text) => text.type("**")],
+  ["a typed sign leaves many signs behind", "~~", "~~**a", 9951, (text) => text.paste("~~")],
+  ["pasted signs change many pairs", "", "**a**~~**a***a*(", 0, (text) => text.paste("**")],
+  ["Ctrl+Backspace with many crossing pairs", "**", "**~~*a*", 2, (text) => text.keys("Ctrl+Backspace")],
+  ["Enter in nothing but signs", ".a", "*~~", 12_847, (text) => text.keys("Enter")],
+])("one key in a long line: %s", (_name, head, piece, place, press) => {
+  const text = open(head + piece.repeat(Math.floor(19_900 / piece.length)));
+  text.click(place);
+  const letters = text.raw.match(/[ab]/g);
+  const start = performance.now();
+  press(text);
+  expect(performance.now() - start).toBeLessThan(6000);
+  expect(text.raw.match(/[ab]/g)).toEqual(letters);
+}, 120_000);
+
+test("a formatted text of a megabyte can be pasted in bold text", () => {
+  const text = open("**one| two**");
+  const start = performance.now();
+  text.paste((sentence + "\n").repeat(13_000));
+  expect(performance.now() - start).toBeLessThan(20_000);
+  const letters = (raw: string) => raw.replace(/[*\s]/g, "");
+  expect(letters(text.raw)).toBe(letters("one" + sentence.repeat(13_000) + "two"));
+}, 60_000);
+
+test("a very long line shows its signs", () => {
+  const long = "a **b** " + "c ".repeat(10_000);
+  const text = open(`- ${long}|\n- **d**`);
+  expect(text.seen).toBe(`- ${long}|\n•d`);
+  text.type("*e*");
+  expect(text.raw).toBe(`- ${long}*e*\n- **d**`);
+});
+
+test("an empty format goes when its line gets very long", () => {
+  const text = open(`a |\n${"c ".repeat(10_000)}`);
+  text.keys("Ctrl+B", "Delete");
+  expect(text.raw).toBe(`a ${"c ".repeat(10_000)}`);
+});
+
+test.each([
+  ["emoji", "😀"],
+  ["emoji made of several", "👩🏽‍🚀"],
+  ["flags", "🇹🇷"],
+  ["letters with a mark", "e\u0301"],
+])("no half character stays of a very long word of %s", (_name, char) => {
+  const rest = (raw: string) => raw.replaceAll(char, "");
+  // Wherever the word is cut, it is between two characters.
+  for (const [start, end] of [["", ""], ["x ", ""], [".", "."], ["a", "."]] as const) {
+    const text = open(`${start}${char.repeat(1500)}${end}|`);
+    let left = text.raw.length;
+    while (text.raw.length > start.length) {
+      text.doubleClick(left);
+      const { from, to } = text.target.state.selection.main;
+      expect(rest(text.raw.slice(from, to))).toMatch(/^[a.]*$/);
+      text.click(left);
+      text.keys("Ctrl+Backspace");
+      expect(text.raw.length).toBeLessThan(left);
+      expect((start + end).includes(rest(text.raw))).toBe(true);
+      left = text.raw.length;
+    }
+  }
 });

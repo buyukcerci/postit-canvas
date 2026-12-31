@@ -613,7 +613,10 @@ export function toText(text: string, { text: next, start, end }: Field): Edit {
   return { from, to: text.length - kept, insert: next.slice(from, next.length - kept), start, end };
 }
 
-function breakLine(field: Field): Broken | null {
+/** So many formats without a text can be around each other. In a row of nothing but signs there can be thousands. */
+const MAX_EMPTY = 20;
+
+function breakLine(field: Field, empties = 0): Broken | null {
   const { text, start, end } = field;
   const line = lineAt(text, start);
   const { at } = line;
@@ -631,10 +634,10 @@ function breakLine(field: Field): Broken | null {
   const past = goPast(field);
   if (past) return goOn(past, past.passed, next) ?? breakAt(past, next) ?? plainBreak(past, next);
   const empty = pairsOfNextLetter(cursor).find((pair) => isEmpty(cursor, pair));
-  if (empty) {
+  if (empty && empties < MAX_EMPTY) {
     const place = cursor.at + empty.from;
     const rest = { text: text.slice(0, place) + text.slice(cursor.at + empty.to), start: place, end: place };
-    return breakLine(rest) ?? plainBreak(rest, "");
+    return breakLine(rest, empties + 1) ?? plainBreak(rest, "");
   }
   if (item && !line.text.slice(item.length).trim()) {
     return { text: text.slice(0, at) + text.slice(at + line.text.length), cursor: at };

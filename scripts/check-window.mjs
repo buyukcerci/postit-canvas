@@ -413,6 +413,11 @@ check("a double click shows the signs of one format, and they go with the cursor
   await page.waitForTimeout(700);
   await page.mouse.click(...(await middleOf("last")));
   assert.equal(await text.seen(), "a bolder text and more\nlast word");
+  await page.waitForTimeout(700);
+  await page.mouse.dblclick(...(await middleOf("and")));
+  assert.equal(await text.seen(), "- a bolder text and more\nlast word");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await text.seen(), "a bolder text and more\nlast word");
 });
 
 check("input methods, AltGr and dead keys write as they should in formatted text", async ({ open }) => {
@@ -478,6 +483,29 @@ check("a box can be ticked while the note is written", async ({ open, dataDir })
   await page.keyboard.press("Control+y");
   await close();
   assert.equal(JSON.parse(readFileSync(join(dataDir, "board.json"), "utf8")).notes[0].body, "- [x] süt\n- [ ] ekmek");
+});
+
+check("the arrow keys go up and down over hidden signs, and Home and End to the ends of the line", async ({ open }) => {
+  const { page } = await open();
+  await page.mouse.dblclick(500, 300);
+  await page.keyboard.type("Plan");
+  const text = textField(page);
+  await text.click();
+  await page.keyboard.type("# Head\n- **one**\n*two* x");
+  // After the heading a new line is plain, and after an item comes the next one.
+  assert.equal(await text.inputValue(), "# Head\n- **one**\n- *two* x");
+  await page.keyboard.press("Home");
+  await page.keyboard.type("A");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("End");
+  await page.keyboard.type("B");
+  await page.keyboard.press("Home");
+  await page.keyboard.type("C");
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("D");
+  assert.equal(await text.inputValue(), "# DHead\n- **ConeB**\n- *Atwo* x");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.field), "tags");
 });
 
 check("Enter in the middle of formatted text keeps both lines formatted, and one Ctrl+Z takes it back", async ({ open }) => {
@@ -1359,6 +1387,79 @@ check("a note that was open when the window was closed can be written on", async
   await app.page.keyboard.press("Backspace");
   await app.page.keyboard.type(" again");
   assert.equal(await app.page.getByLabel("Title", { exact: true }).inputValue(), "Open again");
+
+  // The same in the text, with the cursor in the middle of it.
+  const text = textField(app.page);
+  await text.click();
+  await app.page.keyboard.type("one **two** three");
+  for (let press = 0; press < 6; press++) await app.page.keyboard.press("ArrowLeft");
+  app.askToClose();
+  await app.page.waitForTimeout(500);
+  assert.equal(app.isVisible(), false);
+  clickIcon(app);
+  await app.page.waitForTimeout(500);
+  await app.page.keyboard.type("X");
+  await app.page.keyboard.press("Shift+ArrowLeft");
+  assert.equal(await text.inputValue(), "one **twoX** three");
+  const { selectionStart, selectionEnd } = await text.evaluate(({ selectionStart, selectionEnd }) => ({ selectionStart, selectionEnd }));
+  assert.deepEqual([selectionStart, selectionEnd], [9, 10]);
+});
+
+check("three clicks select a line, and what is typed then leaves the next one alone", async ({ open }) => {
+  const { page } = await open();
+  await page.mouse.dblclick(500, 300);
+  const text = textField(page);
+  await text.click();
+  await text.fill("one **two**\n- three\nlast");
+  const { x, y } = await text.boundingBox();
+  await page.mouse.click(x + 20, y + 10, { clickCount: 3 });
+  await page.keyboard.type("x");
+  assert.equal(await text.seen(), "x\nthree\nlast");
+  assert.match(await text.inputValue(), /\n- three\nlast$/);
+});
+
+check("Tab goes from the title to the text and on to the tags, and back", async ({ open }) => {
+  const { page } = await open();
+  await page.mouse.dblclick(500, 300);
+  await page.keyboard.type("Title");
+  // Long enough for a scroll bar.
+  await textField(page).fill("line\n".repeat(60));
+  for (const [key, typed] of [["Tab", "A"], ["Tab", "tag"], ["Shift+Tab", "B"], ["Shift+Tab", "C"]]) {
+    await page.keyboard.press(key);
+    await page.keyboard.type(typed);
+  }
+  assert.equal((await textField(page).inputValue()).replaceAll("line\n", ""), "AB");
+  assert.match(await page.getByLabel("Title", { exact: true }).inputValue(), /C/);
+  await expectCount(page, ".note-tags button.tag", 1);
+});
+
+check("a click on the scroll bar of an open text leaves the keyboard in the text", async ({ open, dataDir }) => {
+  const item = { y: 200, title: "Long", tags: [], groupId: null, createdAt: 1, updatedAt: 1 };
+  // The second one is in the box for very long texts.
+  const bodies = ["one word\n".repeat(60), "one word\n".repeat(3000)];
+  const notes = bodies.map((body, index) => ({ ...item, id: "n" + index, x: 100 + index * 300, body }));
+  writeFileSync(join(dataDir, "board.json"), JSON.stringify({ version: 1, notes, groups: [], arrows: [], deleted: [] }));
+  const { page } = await open();
+  await note(page, "Long").first().waitFor();
+  for (const [index, body] of bodies.entries()) {
+    const place = page.locator(`.react-flow__node[data-id="n${index}"] .note-body`);
+    const { x, y } = await place.boundingBox();
+    await page.mouse.dblclick(x + 100, y + 30);
+    const text = textField(page);
+    await page.keyboard.press("Control+Home");
+    const bar = await text.evaluate(({ view }) => {
+      const { right, top, height } = view.scrollDOM.getBoundingClientRect();
+      return { x: right - 4, y: top + height * 0.7 };
+    });
+    await page.mouse.click(bar.x, bar.y);
+    await page.waitForTimeout(300);
+    assert.ok((await text.evaluate((field) => field.scrollTop)) > 0, "it has scrolled");
+    await page.keyboard.type("X");
+    assert.equal(await text.inputValue(), "X" + body);
+    await page.keyboard.press("Escape");
+    await page.mouse.click(900, 700);
+    await page.waitForTimeout(600);
+  }
 });
 
 check("quitting from the tray saves, and asks in the window when that fails", async (t) => {
