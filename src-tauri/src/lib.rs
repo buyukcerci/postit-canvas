@@ -1,4 +1,6 @@
 mod board;
+#[cfg(windows)]
+mod icon;
 mod look;
 mod photos;
 mod picture;

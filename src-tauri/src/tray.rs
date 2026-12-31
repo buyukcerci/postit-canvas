@@ -8,6 +8,8 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager};
 
+#[cfg(windows)]
+use crate::icon;
 use crate::show_window;
 
 /// The page saves within 5 seconds, or shows the window and leaves it to the user. After this
@@ -44,8 +46,14 @@ pub fn create(app: &AppHandle) -> tauri::Result<bool> {
                 show_window(tray.app_handle());
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
+    #[cfg(windows)]
+    let screen = app.primary_monitor().ok().flatten();
+    #[cfg(windows)]
+    let drawn = screen.and_then(|screen| icon::load(16.0 * screen.scale_factor()));
+    #[cfg(not(windows))]
+    let drawn = None;
+    if let Some(icon) = drawn.or_else(|| app.default_window_icon().cloned()) {
+        tray = tray.icon(icon);
     }
     tray.build(app)?;
     Ok(true)
