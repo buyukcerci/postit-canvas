@@ -96,6 +96,10 @@ test("a photo that covers the end of an arrow has it drawn on it, and no other p
   expect(drawnOn(boardWith({ x: 550, y: 110 }))).toEqual([]);
   expect(drawnOn(boardWith({ x: 400, y: 150 }, "top"))).toEqual([]);
   expect(drawnOn(boardWith({ x: 260, y: 150 }, "bottom"))).toEqual([]);
+  // It reaches 3 out of the note, over the tip.
+  expect(drawnOn(boardWith({ x: 497, y: 150 }))).toEqual(["arrow"]);
+  // Its edge lies on that of the note, so the arrow only touches it.
+  expect(drawnOn(boardWith({ x: 500, y: 150 }))).toEqual([]);
   // It sticks to nothing.
   expect(drawnOn(boardWith({ x: 400, y: 150, noteId: null }))).toEqual([]);
 });
@@ -113,7 +117,7 @@ test("the arrow on the photo is the same one, looks selected with it, and leaves
   const line = () => onPhoto().querySelector(".arrow-line")!.getAttribute("d");
   const edge = () => document.querySelector(".react-flow__edge .arrow-line")!.getAttribute("d");
   expect(line()).toBe(edge());
-  expect(line()).toMatch(/L488\.5\d*,200$/);
+  expect(line()).toMatch(/L493\.5\d*,200$/);
   expect(onPhoto().querySelectorAll(".arrow-head")).toHaveLength(1);
   // The box of the drawing is that of the photo, so nothing of it is seen beside the photo.
   const { width, height } = photoSize(useApp.getState().board.photos.p!);

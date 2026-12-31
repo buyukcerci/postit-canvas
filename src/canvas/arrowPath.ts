@@ -3,8 +3,10 @@ import type { Point, Rect, Side } from "../board/types";
 
 /** An arrow meets the dot from straight outside, and turns only this far away from the note. */
 const MARGIN = 30;
-/** Between the dot and the tip. */
-const GAP = 5;
+/** A line stays this far away from a note that it only passes. */
+const CLEARANCE = 5;
+/** Next to its dot an arrow goes this far straight, in addition to the length of a head. */
+const STRAIGHT = 5;
 const BEND = 24;
 const HEAD_LENGTH = 13;
 const HEAD_WIDTH = 11;
@@ -57,9 +59,7 @@ export function routeArrow(from: ArrowEnd, to: ArrowEnd): Point[] {
     return isShort ? wayThrough(from.rect, sides[0], to.rect, sides[1]) : [startDot, endDot];
   }
 
-  const tip = (dot: Point, next: Point) =>
-    towards(dot, next, Math.min(GAP, distance(dot, next) / 2));
-  const points = [tip(startDot, way[0]!), ...way, tip(endDot, way.at(-1)!)];
+  const points = [startDot, ...way, endDot];
   return points.filter((point, index) => index === 0 || distance(point, points[index - 1]!) > 0.01);
 }
 
@@ -104,7 +104,7 @@ function findWayAround(a: Rect, aSide: Side, b: Rect, bSide: Side): Point[] | nu
 function waysOut(rect: Rect, side: Side, other: Rect): Point[][] {
   const room = distanceFrom(rect, side, other);
   // With room before the other note, the line should not brush its corner either.
-  const obstacle = room > 0 ? grow(other, GAP) : other;
+  const obstacle = room > 0 ? grow(other, CLEARANCE) : other;
   const isAhead = !isFree(dotOf(rect, side), dotOf(rect, side, 2 * MARGIN), [obstacle]);
   const margin = isAhead ? room / 2 : MARGIN;
   if (margin <= 0) return [];
@@ -117,7 +117,7 @@ function waysOut(rect: Rect, side: Side, other: Rect): Point[][] {
       ? [{ x: start.x, y: both.y }, { x: start.x, y: both.y + both.height }]
       : [{ x: both.x, y: start.y }, { x: both.x + both.width, y: start.y }];
   // Better away from the other note than close along it.
-  const away = ends.filter((end) => isFree(towards(start, end, GAP), end, [grow(other, GAP)]));
+  const away = ends.filter((end) => isFree(towards(start, end, CLEARANCE), end, [grow(other, CLEARANCE)]));
   const open = away.length > 0 ? away : ends.filter((end) => isFree(start, end, [other]));
   return open.map((end) => [start, end]);
 }
@@ -144,7 +144,7 @@ function openSides(from: ArrowEnd, to: ArrowEnd, facing: Sides): Sides[] {
   // Better with room for the head than close along the edge of the other end.
   for (const room of [HEAD_WIDTH / 2, 0]) {
     const isOpen = (rect: Rect, side: Side, other: Rect) =>
-      isFree(dotOf(rect, side), dotOf(rect, side, GAP + HEAD_LENGTH), [grow(other, room)]);
+      isFree(dotOf(rect, side), dotOf(rect, side, STRAIGHT + HEAD_LENGTH), [grow(other, room)]);
     const areOpen = ([fromSide, toSide]: Sides) =>
       (from.side !== null || isOpen(from.rect, fromSide, to.rect)) &&
       (to.side !== null || isOpen(to.rect, toSide, from.rect));
@@ -194,10 +194,20 @@ function shortestWay(start: Point, end: Point, boxes: Rect[]): Point[] {
   return [start, end];
 }
 
-/** Whether the notes would hide a part of the line, which lies under them. Close along an edge counts as well. */
+/**
+ * Whether the notes would hide a part of the line, which lies under them. Close along
+ * an edge counts as well, but not that the line touches the notes at its own dots.
+ */
 export function isUnder(points: Point[], rects: Rect[]): boolean {
   const boxes = rects.map((rect) => grow(rect, 1));
-  return points.some((point, index) => index > 0 && !isFree(points[index - 1]!, point, boxes));
+  const start = awayFromDot(points[0]!, points[1] ?? points[0]!);
+  const end = awayFromDot(points.at(-1)!, points.at(-2) ?? points[0]!);
+  const line = [start, ...points.slice(1, -1), end];
+  return line.some((point, index) => index > 0 && !isFree(line[index - 1]!, point, boxes));
+}
+
+function awayFromDot(dot: Point, next: Point): Point {
+  return towards(dot, next, Math.min(STRAIGHT, distance(dot, next) / 2));
 }
 
 /** Whether the straight line between two points stays out of the boxes. It may run along their edges. */
@@ -250,8 +260,10 @@ function piecesOf(points: Point[]): Piece[] {
   for (let index = 1; index < last; index++) {
     const [before, corner, after] = [points[index - 1]!, points[index]!, points[index + 1]!];
     // Two corners share the line between them. At the ends the head gets a straight piece.
-    const room = (length: number, isEnd: boolean) =>
-      isEnd ? Math.max(length - HEAD_LENGTH, length / 2) : length / 2;
+    const room = (length: number, isEnd: boolean) => {
+      const rest = isEnd ? length - Math.min(STRAIGHT, length / 2) : length;
+      return isEnd ? Math.max(rest - HEAD_LENGTH, rest / 2) : rest / 2;
+    };
     const bend = Math.min(
       BEND,
       room(distance(before, corner), index === 1),

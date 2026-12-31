@@ -97,14 +97,15 @@ function rectOfNode({ position, width, height }: CanvasNode): Rect {
   return { ...position, width: width!, height: height! };
 }
 
-/** The boxes around the first and the last piece, each as large as a head. */
+/** The boxes around the first and the last piece, each as large as a head. They begin at the tip and not behind it. */
 function endsOf(points: Point[]): [Rect, Rect] {
   const box = (tip: Point, next: Point): Rect => {
     const length = Math.hypot(next.x - tip.x, next.y - tip.y) || 1;
-    const part = Math.min(1, END_LENGTH / length);
-    const base = { x: tip.x + (next.x - tip.x) * part, y: tip.y + (next.y - tip.y) * part };
-    const empty = { width: 0, height: 0 };
-    return padded(union({ ...tip, ...empty }, { ...base, ...empty }), 1);
+    const at = (away: number): Rect => {
+      const part = Math.min(1, away / length);
+      return { x: tip.x + (next.x - tip.x) * part, y: tip.y + (next.y - tip.y) * part, width: 0, height: 0 };
+    };
+    return padded(union(at(1), at(END_LENGTH)), 1);
   };
   return [box(points[0]!, points[1] ?? points[0]!), box(points.at(-1)!, points.at(-2) ?? points[0]!)];
 }

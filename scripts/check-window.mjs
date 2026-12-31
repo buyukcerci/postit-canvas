@@ -963,7 +963,7 @@ check("an arrow stays at the dots it was drawn between, also after a restart", a
       const [across, down] = { left: [0, 0.5], right: [1, 0.5], top: [0.5, 0], bottom: [0.5, 1] }[side];
       const dot = { x: box.x + box.width * across, y: box.y + box.height * down };
       const away = Math.hypot(ends[index].x - dot.x, ends[index].y - dot.y);
-      assert.ok(away < 7, `the ${side} dot of ${title} is ${away} away`);
+      assert.ok(away < 1, `the ${side} dot of ${title} is ${away} away`);
     }
   };
   const first = await open();
@@ -1031,7 +1031,7 @@ check("an arrow is seen on a photo that covers its end, and the mouse finds the 
   const head = page.locator(".react-flow__edge .arrow-head");
   const place = await head.boundingBox();
   const to = await note(page, "To").boundingBox();
-  assert.ok(Math.abs(place.x + place.width + 5 - to.x) < 1, "it ends at the chosen dot");
+  assert.ok(Math.abs(place.x + place.width - to.x) < 1, "it ends at the chosen dot");
   assert.deepEqual(await page.locator(".arrows-on-top .arrow-head").boundingBox(), place);
   const at = { x: place.x + place.width / 2, y: place.y + place.height / 2 };
   const found = (selector) =>

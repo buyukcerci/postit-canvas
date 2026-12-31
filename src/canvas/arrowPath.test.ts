@@ -25,6 +25,9 @@ function placesOn(line: string): Point[] {
   return places;
 }
 
+/** The same without the two ends, which lie on the edges of the notes. */
+const placesBetween = (line: string) => placesOn(line).slice(1, -1);
+
 const near = (point: Point, other: Point) => Math.hypot(point.x - other.x, point.y - other.y);
 
 /** How far a place is from a note, 0 when it is on it. */
@@ -81,7 +84,7 @@ function expectSharpTips(points: Point[], at = "") {
         const isShort = near(tip, way.at(-2)!) < 7;
         expect(stickingOut(lineThere, way), at).toBeLessThan(isShort ? 1.4 : 0);
       } else {
-        expect(near(end, tip), at).toBe(0);
+        expect(near(end, tip), at).toBeCloseTo(0);
       }
     }
   }
@@ -118,7 +121,7 @@ describe("an arrow between notes that touch, overlap or almost touch", () => {
   test.each(reachable)("from %s to %s when they %s is all in sight", (fromSide, toSide, _, b) => {
     const points = routeArrow({ rect: a, side: fromSide }, { rect: b, side: toSide });
     expectSharpTips(points);
-    for (const place of placesOn(drawLine(points))) {
+    for (const place of placesBetween(drawLine(points))) {
       expect(Math.min(awayFrom(a, place), awayFrom(b, place))).toBeGreaterThan(0);
     }
     for (const [rect, side, first, second] of [
@@ -127,7 +130,7 @@ describe("an arrow between notes that touch, overlap or almost touch", () => {
     ] as const) {
       const dot = dotOf(rect, side);
       const along = side === "left" || side === "right" ? "y" : "x";
-      expect(first[along]).toBeCloseTo(dot[along]);
+      expect(first).toEqual(dot);
       expect(second[along]).toBeCloseTo(dot[along]);
       expect(near(second, dot)).toBeGreaterThan(near(first, dot));
     }
@@ -165,12 +168,12 @@ describe("an arrow between two dots", () => {
     const points = routeArrow({ rect: a, side: fromSide }, { rect: b, side: toSide });
     expectSharpTips(points);
     const places = placesOn(drawLine(points));
-    for (const place of places) {
+    for (const place of places.slice(1, -1)) {
       expect(contains(a, place)).toBe(false);
       expect(contains(b, place)).toBe(false);
     }
-    expect(near(places[0]!, dotOf(a, fromSide))).toBeLessThanOrEqual(5);
-    expect(near(places.at(-1)!, dotOf(b, toSide))).toBeLessThanOrEqual(5);
+    expect(places[0]).toEqual(dotOf(a, fromSide));
+    expect(places.at(-1)).toEqual(dotOf(b, toSide));
     // Both ends are straight outside of their dot, so the head points into the note.
     for (const [rect, side, first, second] of [
       [a, fromSide, points[0]!, points[1]!],
@@ -178,26 +181,71 @@ describe("an arrow between two dots", () => {
     ] as const) {
       const dot = dotOf(rect, side);
       const isAcross = side === "left" || side === "right";
-      expect(isAcross ? first.y : first.x).toBeCloseTo(isAcross ? dot.y : dot.x);
       expect(isAcross ? second.y : second.x).toBeCloseTo(isAcross ? dot.y : dot.x);
       expect(near(second, dot)).toBeGreaterThan(near(first, dot));
     }
   });
 });
 
+describe("an arrow touches what it is attached to", () => {
+  const sizes = [
+    ["note", { width: a.width, height: a.height }],
+    ["photo", { width: 233, height: 171 }],
+    ["collapsed group", COLLAPSED_SIZE],
+  ] as const;
+  const cases = sizes.flatMap(([from, one]) => sizes.map(([to, other]) => [from, to, one, other] as const));
+
+  test.each(cases)("from a %s to a %s, at every side", (_, __, one, other) => {
+    for (const space of [0.5, 3, 6, 12, 40, 300]) {
+      const from = { x: 10, y: 20, ...one };
+      const to = { x: 10 + one.width + space, y: 50, ...other };
+      for (const fromSide of sides) {
+        for (const toSide of sides) {
+          const points = routeArrow({ rect: from, side: fromSide }, { rect: to, side: toSide });
+          const at = `${fromSide} to ${toSide}, ${space} apart`;
+          expect([points[0], points.at(-1)], at).toEqual([dotOf(from, fromSide), dotOf(to, toSide)]);
+          expectSharpTips(points, at);
+          // The tip is the first place of the head.
+          const { x, y } = dotOf(to, toSide);
+          expect(drawHead(points), at).toMatch(new RegExp(`^M${x},${y}L`));
+        }
+      }
+    }
+  });
+
+  test("at the mouse too, while it is dragged", () => {
+    const points = routeArrow({ rect: a, side: "right" }, { rect: { x: 500, y: 300, width: 0, height: 0 }, side: null });
+    expect([points[0], points.at(-1)]).toEqual([{ x: 240, y: 100 }, { x: 500, y: 300 }]);
+  });
+
+  // The corners and the start and end of each bend, as they were when there was a gap of 5 at the dots.
+  test.each<[string, Rect, Side, Side, Point[], string]>([
+    ["to the facing side", noteRect({ x: 500, y: 0 }), "right", "left", [{ x: 270, y: 100 }, { x: 470, y: 100 }], "L257.5,100Q270,100 282.5,100L457.5,100Q470,100 482.5,100"],
+    ["to a lower note", noteRect({ x: 500, y: 200 }), "right", "left", [{ x: 270, y: 100 }, { x: 470, y: 300 }], "L257.5,100Q270,100 278.83883476483186,108.83883476483184L461.16116523516814,291.16116523516814Q470,300 482.5,300"],
+    ["around the note", noteRect({ x: 500, y: 0 }), "left", "top", [{ x: -30, y: 100 }, { x: -30, y: -30 }, { x: 620, y: -30 }], "L-17.5,100Q-30,100 -30,87.5L-30,-6Q-30,-30 -5.9999999999999964,-30L607.5,-30Q620,-30 620,-17.5"],
+    ["with 24 between them", noteRect({ x: 264, y: 0 }), "top", "left", [{ x: 120, y: -30 }, { x: 252, y: -30 }, { x: 252, y: 100 }], "L120,-17.5Q120,-30 132.5,-30L228,-30Q252,-30 252,-6L252,96.5Q252,100 255.5,100"],
+    ["with 12 between them", noteRect({ x: 252, y: 0 }), "right", "right", [{ x: 246, y: 100 }, { x: 246, y: -30 }, { x: 522, y: -30 }, { x: 522, y: 100 }], "L244.5,100Q246,100 246,98.5L246,-6Q246,-30 270,-30L498,-30Q522,-30 522,-6L522,87.5Q522,100 509.5,100"],
+    ["with 6 between them", noteRect({ x: 246, y: 0 }), "bottom", "left", [{ x: 120, y: 230 }, { x: 243, y: 230 }, { x: 243, y: 100 }], "L120,217.5Q120,230 132.5,230L219,230Q243,230 243,206L243,100.75Q243,100 243.75,100"],
+  ])("and turns at the same places as with a gap: %s", (_, b, from, to, corners, bends) => {
+    const points = routeArrow({ rect: a, side: from }, { rect: b, side: to });
+    expect(points.slice(1, -1)).toEqual(corners);
+    expect(drawLine(points).match(/L[^LQ]*Q[^LQ]*/g)!.join("")).toBe(bends);
+  });
+});
+
 test("without chosen dots it joins the sides that face each other, straight when it can", () => {
   const right = routeArrow({ rect: a, side: null }, { rect: noteRect({ x: 500, y: 0 }), side: null });
-  expect(drawLine(right)).toMatch(/^M245,100L/);
+  expect(drawLine(right)).toMatch(/^M240,100L/);
   for (const { y } of placesOn(drawLine(right))) expect(y).toBeCloseTo(100);
   const above = routeArrow({ rect: a, side: null }, { rect: noteRect({ x: 0, y: -500 }), side: null });
-  expect([above[0], above.at(-1)]).toEqual([{ x: 120, y: -5 }, { x: 120, y: -295 }]);
+  expect([above[0], above.at(-1)]).toEqual([{ x: 120, y: 0 }, { x: 120, y: -300 }]);
 });
 
 test("with one chosen dot the other end faces the place where the line leaves", () => {
   const b = noteRect({ x: 500, y: 0 });
   const points = routeArrow({ rect: a, side: null }, { rect: b, side: "top" });
-  expect(points.at(-1)).toEqual({ x: 620, y: -5 });
-  expect(points[0]).toEqual({ x: 245, y: 100 });
+  expect(points.at(-1)).toEqual({ x: 620, y: 0 });
+  expect(points[0]).toEqual({ x: 240, y: 100 });
 });
 
 describe("a side that nobody has chosen, when the boxes overlap", () => {
@@ -211,10 +259,10 @@ describe("a side that nobody has chosen, when the boxes overlap", () => {
     const card = { x: 200, y: 80, ...COLLAPSED_SIZE };
     const points = routeArrow({ rect: a, side: "left" }, { rect: card, side: null });
     expectSharpTips(points);
-    expect(points[0]).toEqual({ x: -5, y: 100 });
+    expect(points[0]).toEqual({ x: 0, y: 100 });
     // Not the left side, which is on the note.
-    expect(points.at(-1)).toEqual({ x: 320, y: 153 });
-    for (const place of placesOn(drawLine(points))) {
+    expect(points.at(-1)).toEqual({ x: 320, y: 148 });
+    for (const place of placesBetween(drawLine(points))) {
       expect(contains(a, place) || contains(card, place)).toBe(false);
     }
   });
@@ -235,9 +283,9 @@ describe("a side that nobody has chosen, when the boxes overlap", () => {
           const points = routeArrow({ rect: a, side: from }, { rect: b, side: to });
           const at = `${from} to ${to}, at ${x}, ${y}`;
           expectSharpTips(points, at);
-          expect(starts.some((dot) => near(dot, points[0]!) <= 5), at).toBe(true);
-          expect(ends.some((dot) => near(dot, points.at(-1)!) <= 5), at).toBe(true);
-          for (const place of placesOn(drawLine(points))) {
+          expect(starts.some((dot) => near(dot, points[0]!) < 0.001), at).toBe(true);
+          expect(ends.some((dot) => near(dot, points.at(-1)!) < 0.001), at).toBe(true);
+          for (const place of placesBetween(drawLine(points))) {
             expect(Math.min(awayFrom(a, place), awayFrom(b, place)), at).toBeGreaterThan(0);
           }
         }
@@ -260,9 +308,9 @@ describe("a side that nobody has chosen, when the boxes overlap", () => {
       if (starts.length === 0 || ends.length === 0) continue;
       const points = routeArrow({ rect: a, side: from }, { rect: b, side: to });
       expectSharpTips(points, `${from} to ${to}`);
-      expect(starts.some((dot) => near(dot, points[0]!) <= 5), `${from} to ${to}`).toBe(true);
-      expect(ends.some((dot) => near(dot, points.at(-1)!) <= 5), `${from} to ${to}`).toBe(true);
-      for (const place of placesOn(drawLine(points))) {
+      expect(starts.some((dot) => near(dot, points[0]!) < 0.001), `${from} to ${to}`).toBe(true);
+      expect(ends.some((dot) => near(dot, points.at(-1)!) < 0.001), `${from} to ${to}`).toBe(true);
+      for (const place of placesBetween(drawLine(points))) {
         expect(Math.min(awayFrom(a, place), awayFrom(b, place)), `${from} to ${to}`).toBeGreaterThan(0);
       }
     }
@@ -271,7 +319,7 @@ describe("a side that nobody has chosen, when the boxes overlap", () => {
   test("a line that is in sight already keeps its sides", () => {
     // The right dot is free, and it is the one that faces the other note.
     const points = routeArrow({ rect: a, side: null }, { rect: noteRect({ x: 200, y: 150 }), side: "right" });
-    expect(points[0]).toEqual({ x: 245, y: 100 });
+    expect(points[0]).toEqual({ x: 240, y: 100 });
   });
 
   test("boxes that do not overlap keep the sides that face each other", () => {
